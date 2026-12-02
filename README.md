@@ -56,8 +56,9 @@ most work needs no desktop toolchain.
 Push to GitHub. `.github/workflows/ci.yml` runs the tests on Ubuntu, macOS and
 Windows, then builds a `.dmg` (macOS) and `.msi` / `.exe` (Windows) and uploads
 them as workflow artifacts. Builds are unsigned (personal use): on macOS
-right click the app and choose Open the first time; on Windows choose
+right click the app and choose Open the first time (xattr -cr /Applications/Mindloom.app); on Windows choose
 "More info" then "Run anyway" in SmartScreen.
+
 
 Local build, with Rust and Node installed:
 
