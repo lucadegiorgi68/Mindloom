@@ -6,21 +6,22 @@ Contesto da leggere sempre:
 
 @README.md
 @docs/behaviour_spec.md
-@docs/handoff.md
+@docs/HANDOFF.md
 
 ## Regola clean room (non negoziabile)
 
 * Il comportamento è definito solo da `docs/behaviour_spec.md`, scritta a parole nostre.
-* Non usare, copiare o riprodurre codice, icone, illustrazioni, font, testi o palette di terzi.
+* Dal prodotto di riferimento non si copia mai nulla: codice, icone, illustrazioni, font, testi, palette. Grafica, nome e identità visiva restano originali.
+* Eccezione approvata il 13 dicembre 2026: si possono usare librerie open source con licenza permissiva, font inclusi (primo caso: MathJax con mhchem). Verifica sempre la licenza prima di aggiungerle. I sette font già incorporati in `ui/fonts` (licenza SIL Open Font) seguono lo stesso criterio.
 * Nessun riferimento a prodotti commerciali esistenti nel codice, nei commenti, nei nomi o nelle risorse.
 * Se una funzione non è nella specifica, proponila a parole prima di implementarla.
 
 ## Struttura
 
-* `crates/mindmap_core`: modello documento, geometria organica, layout, undo e redo. Nessuna UI.
+* `crates/mindmap_core`: modello documento, geometria organica, layout, catalogo font, undo e redo. Nessuna UI.
 * `crates/mindmap_io`: file `.mindloom`, export SVG, Markdown, OPML, import OPML.
 * `crates/mindmap_api`: livello comandi (`Session::invoke`) condiviso da app e dev server.
-* `ui/`: HTML, CSS e JS semplici. Disegna la scena restituita da Rust e invia comandi.
+* `ui/`: HTML, CSS e JS semplici. Disegna la scena restituita da Rust e invia comandi. I font stanno in `ui/fonts`.
 * `src-tauri/`: guscio desktop Tauri 2, sottile wrapper di `mindmap_api`.
 
 La logica sta in Rust. La UI non deve contenere regole di documento o di layout.
@@ -39,13 +40,14 @@ Il dev server serve la UI su http://127.0.0.1:5173 con la vera logica Rust. Per 
 
 * Il disegno organico è deterministico: la stessa mappa deve dare sempre lo stesso risultato. Niente casualità non seminata.
 * Ogni gesto dell'utente che modifica il documento è un solo passo di undo.
-* Ogni nuova funzione ha almeno un test. Oggi i test sono 25 e devono restare verdi.
+* Ogni nuova funzione ha almeno un test. Oggi i test sono 55 e devono restare verdi.
 * Non rompere il formato `.mindloom` senza un piano di migrazione. Le immagini sono salvate una sola volta nel file, quelle identiche condivise, quelle inutilizzate scartate al salvataggio.
+* Per aggiungere un font: file `.woff2` in `ui/fonts`, voce in `crates/mindmap_core/src/fonts.rs`, nomi dei file in `crates/mindmap_io/src/fontdata.rs`, licenza in `ui/fonts/LICENSES.txt`.
 * Modifiche piccole e mirate, un tema per volta. Spiega cosa hai cambiato e come l'hai verificato.
 
 ## Cosa non fare
 
-* Non aggiungere dipendenze pesanti senza chiedere.
+* Non aggiungere dipendenze pesanti senza chiedere. MathJax con mhchem, incluso in locale, è già approvato per le formule.
 * Non toccare `.github/workflows/ci.yml` o `src-tauri/` senza motivo: il guscio Tauri è stato compilato solo in CI.
 * Non introdurre funzioni elencate come "non previste" nella specifica (task board, whiteboard, AI, collaborazione).
 * Non firmare le build e non aggiungere servizi cloud.

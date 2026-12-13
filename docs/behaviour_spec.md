@@ -4,6 +4,10 @@ Written from the reference screenshots, describing what a user can do and see,
 in our own words. No third party code, icons, illustrations or fonts are used.
 Visual identity (palette, frame artwork, icon, name) is original.
 
+Approved exception (13 Dec 2026): open source libraries with a permissive
+licence, including their fonts, may be used (first case: MathJax with mhchem).
+Nothing is ever copied from Ayoa.
+
 ## Creating a map
 1. Name the map, then choose the starting point (mind map first; task board and
    whiteboard are later phases).
@@ -19,13 +23,46 @@ Visual identity (palette, frame artwork, icon, name) is original.
   cut, copy, paste, copy branch link, select, add, format, export, delete, AI.
 * A new branch starts as an empty editable box connected by a curved line.
 * While editing text a format bar offers: font, size, bold, italic, underline,
-  alignment, colour, shape, line style, add image, done.
+  alignment, colour, background colour, shape, line style, add image, done.
 * The add tool offers: box (with 12 frame shapes), branch (with 10 stroke
   styles such as tapered, dotted, arrow, dashed, wavy, zigzag), freehand, and
   auto inherit (new items copy the style of the previous one).
 * Branches are organic: thick at the parent, tapering toward the tip, with
   control points to bend them by hand.
 * Branches can carry a small task check mark and a label that follows the curve.
+
+## Text background colour (to build)
+* The text field of a node can have a coloured background, chosen in the format
+  bar, with a "none" option (the default).
+* The background follows the size of the content (text and formulas), is kept
+  while editing, saved in the `.mindloom` file and included in the SVG export.
+
+## Images (implemented)
+* A picture can be a node of the tree: it hangs on a branch like any node, can
+  have children, and its text (if any) becomes a caption under the picture.
+  Added with the "Image node" button or key I (child of the selected node),
+  by pasting an image with a node selected, or by dropping a file on a node.
+* A picture can also sit on the canvas on its own ("Free image", Shift+I, paste
+  with nothing selected, or drop on empty canvas). It is not part of the tree:
+  drag to move, Delete removes it.
+* An existing node can take a picture with the "Image" button of the format bar.
+* Resize by dragging a corner dot or with the Size slider; proportions are kept
+  (24 to 2400 px wide). One drag or slider release is one undo step.
+* Accepted: PNG, JPEG, GIF, WebP, SVG. Big bitmaps are scaled to 1600 px on the
+  longest side. Pictures are stored once in the `.mindloom` file (identical ones
+  shared, unused ones dropped on save) and embedded in the SVG export.
+
+## Formulas (to build)
+Scope: mathematical formulas and chemical reactions. Structural molecule
+drawings are out of scope.
+
+* A node can hold a formula, also inline with text, stored as LaTeX source.
+* Rendering: MathJax with the mhchem extension, SVG output, bundled locally.
+* The editor shows a live preview and has two buttons: Formula and Reaction.
+* Layout uses the measured size of the rendered formula, not the text estimate.
+* The generated SVG is also stored in the `.mindloom` file, so the Rust export
+  works without rendering again.
+* Export: vector graphics in SVG, LaTeX source in Markdown and OPML.
 
 ## Display options
 View (mind map, task board, whiteboard), dyslexia mode, large controls, map
@@ -48,8 +85,10 @@ duplicate, delete.
 | Dark mode, auto layout, clean up, fit view, pan and zoom | done |
 | Second and further central ideas: own tree, own colour, drag, link, delete, all exports | done |
 | Save and open (.mindloom), export SVG, Markdown, OPML, import OPML | done |
-| Branch styles beyond tapered, dotted, straight; control points | next |
 | Images: as a node (with optional caption) or free on the canvas, resize, paste, drop, save, SVG export | done |
+| Formulas and chemical reactions | next |
+| Text background colour | next |
+| Branch styles beyond tapered, dotted, straight; control points | next |
 | Underline, alignment, notes, task check marks, branch labels | next |
 | Themes, branch thickness slider, shadows, background, auto focus | next |
 | PNG and PDF export, templates, folders | later |
