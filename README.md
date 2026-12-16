@@ -53,13 +53,22 @@ Everything is saved in the `.mindloom` file and drawn in the SVG export.
 Markdown gets the marks and the lists but not fonts, sizes or alignment; OPML
 gets the plain text.
 
-## Unsaved changes
+## Files and recovery
 
-A dot before the title tells that the map has changes not saved yet; undoing
-back to the saved state clears it. New, Open and Import OPML then ask whether to
-save first, and a browser warns before leaving the page. The desktop window does
-not ask on closing yet. Ctrl or Cmd with S, O and N work while editing too, and
-the text being typed is included in the save.
+Save writes to the file the map came from; Save as (Ctrl or Cmd with Shift and
+S) picks another one. The window title shows the file, with a dot in front when
+there are unsaved changes; undoing back to the saved state clears it. New, Open,
+Import OPML and closing the window then ask whether to save first. The file keys
+work while editing too, and the text being typed is included in the save.
+
+A save replaces the file only once it is completely written, and asks first if
+something else changed the file in the meantime. While there are unsaved changes
+a recovery copy is kept in the app's data folder, every couple of seconds; after
+a crash it is offered at the next start. Recent, next to Open, lists the last
+ten files.
+
+In the browser of the dev server there are no files: saving is a download, and
+only the mark and the questions apply.
 
 ## Formulas
 
@@ -88,7 +97,7 @@ system font; outside the formula they use the font of the node.
 ## Develop
 
 ```
-cargo test                                              # 140 tests
+cargo test                                              # 150 tests
 cargo run -p mindmap_api --example dev_server           # UI at http://127.0.0.1:5173
 cargo run -p mindmap_io --example sample -- out.svg     # render a sample map
 ```
@@ -131,6 +140,8 @@ on save) and are embedded in the SVG export.
 
 ## Known limits
 
+* On macOS, quitting with Cmd+Q may close the app without asking. The recovery
+  copy is then offered at the next start.
 * Labels are measured with the real glyph widths of the bundled fonts. Only
   characters those fonts lack (Greek, ideographs, emoji) are still estimated.
 * The editor shows the LaTeX source at the size of the label, so long formulas

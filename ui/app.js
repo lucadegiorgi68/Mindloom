@@ -82,7 +82,7 @@ function render() {
   $('b-redo').disabled = !S.can_redo;
   $('title').textContent = (S.modified ? '\u25cf ' : '') + S.title;
   $('title').title = S.modified ? 'There are unsaved changes' : '';
-  document.title = (S.modified ? '\u25cf ' : '') + 'Mindloom';
+  showWindowTitle();
   setupFonts(S.fonts);
   if (sel !== null && !nodeById(sel)) sel = null;
   if (selLink !== null && !S.scene.links.some((l) => l.id === selLink)) selLink = null;
@@ -395,7 +395,7 @@ $('pc-node').onclick = () => closePaste('node');
 $('pc-free').onclick = () => closePaste('free');
 $('pc-cancel').onclick = () => closePaste(null);
 addEventListener('paste', (e) => {
-  if (editing || leaving) return;
+  if (editing || leaving || asking) return;
   const item = [...(e.clipboardData?.items || [])].find((i) => i.kind === 'file' && i.type.startsWith('image/'));
   const f = item && item.getAsFile();
   if (!f) return;
@@ -410,7 +410,7 @@ addEventListener('drop', (e) => {
   const f = [...(e.dataTransfer?.files || [])].find((x) => x.type.startsWith('image/'));
   if (!f) return;
   e.preventDefault();
-  if (leaving) return;
+  if (leaving || asking) return;
   const w = toWorld(e.clientX, e.clientY), t = nodeAt(w, null);
   if (t) addImage(f, 'node', { parent: t.id });
   else addImage(f, 'free', { x: w.x, y: w.y });
@@ -419,7 +419,7 @@ addEventListener('drop', (e) => {
 // ---------- Formulas ----------
 // Rust finds the formulas in a label, places them and keeps their drawings.
 // Here they are only typeset, with MathJax, and handed over as SVG.
-const NEW_MAP = ['new', 'load_json', 'import_opml'];
+const NEW_MAP = ['new', 'load_json', 'import_opml', 'open_file', 'recover'];
 const formulaBodies = new Map(); // key -> drawing, as checked by Rust
 const triedFormulas = new Set(); // keys that could not be rendered
 const typeset = new Map(); // key -> { svg } or { error }
@@ -1413,37 +1413,80 @@ async function settle() {
   } while (seen !== queue);
 }
 
-// Resolves to true only if the map was really written.
-async function doSave() {
+// Asks something and resolves to the id of the button pressed. The first
+// button is the one Enter presses; Esc gives 'cancel'.
+let asking = false;
+function ask(title, hint, buttons) {
+  const box = $('ask');
+  $('ask-title').textContent = title;
+  $('ask-hint').textContent = hint;
+  asking = true;
+  return new Promise((resolve) => {
+    const done = (what) => { asking = false; resolve(what); };
+    $('ask-row').replaceChildren(...buttons.map(([id, label, tip]) => {
+      const b = document.createElement('button');
+      b.textContent = label; b.title = tip; b.dataset.answer = id;
+      // The buttons answer by themselves: the close event waits for the next
+      // frame, which a window in the background may not draw.
+      b.onclick = () => { done(id); box.onclose = null; box.close(); };
+      return b;
+    }));
+    box.oncancel = () => { box.onclose = null; done('cancel'); }; // Esc
+    box.onclose = () => done('cancel'); // closed in any other way
+    box.showModal();
+    $('ask-row').firstChild.focus();
+  });
+}
+const askUnsaved = () => ask('Save the changes to this map?', 'Without saving, the latest changes are lost.', [
+  ['save', 'Save', 'Save, then go on (Enter)'],
+  ['discard', "Don't save", 'Lose the changes and go on'],
+  ['cancel', 'Cancel', 'Go back to the map (Esc)'],
+]);
+const askConflict = () => ask(`${S.file.name} was changed by something else`, 'Overwriting loses those other changes.', [
+  ['as', 'Save as...', 'Keep both, in another file (Enter)'],
+  ['overwrite', 'Overwrite', 'Replace the file with this map'],
+  ['cancel', 'Cancel', 'Go back to the map (Esc)'],
+]);
+
+const MAP_FILTER = [{ name: 'Mindloom map', extensions: ['mindloom'] }];
+
+// Resolves to true only if the map was really written. With `as` it always
+// asks for the file.
+let saving = false;
+async function doSave(as = false) {
+  if (saving) return false;
+  saving = true;
   try {
     await settle();
-    const r = await call('save_json');
-    const name = safeName() + '.mindloom';
-    if (!await saveFile(name, r.data, [{ name: 'Mindloom map', extensions: ['mindloom'] }], 'application/json')) return false;
-    if (!await act('mark_saved', { revision: r.revision })) return false;
+    if (!await (S.has_files ? saveHere(as) : saveDownload())) return false;
     toast('Map saved', true);
     return true;
   } catch (e) {
     toast(String(e.message || e));
     return false;
+  } finally {
+    saving = false;
   }
 }
-
-// Asks what to do with unsaved changes: 'save', 'discard' or 'cancel'.
-function askUnsaved() {
-  const box = $('unsaved');
-  return new Promise((resolve) => {
-    // The buttons answer by themselves: the close event waits for the next
-    // frame, which a window in the background may not draw.
-    const answer = (what) => () => { resolve(what); box.close(); };
-    $('u-save').onclick = answer('save');
-    $('u-discard').onclick = answer('discard');
-    $('u-cancel').onclick = answer('cancel');
-    box.oncancel = () => resolve('cancel'); // Esc
-    box.onclose = () => resolve('cancel'); // closed in any other way
-    box.showModal();
-    $('u-save').focus();
-  });
+async function saveHere(as) {
+  if (as || !S.file) {
+    const path = await tauri.dialog.save({ defaultPath: S.file?.path || safeName() + '.mindloom', filters: MAP_FILTER });
+    return !!path && afterFile(await act('save_file', { path }));
+  }
+  const st = await act('save_file');
+  if (!st?.conflict) return afterFile(st);
+  const answer = await askConflict();
+  if (answer === 'as') return saveHere(true);
+  return answer === 'overwrite' && afterFile(await act('save_file', { overwrite: true }));
+}
+async function saveDownload() {
+  const r = await call('save_json');
+  await saveFile(safeName() + '.mindloom', r.data, MAP_FILTER, 'application/json');
+  return !!await act('mark_saved', { revision: r.revision });
+}
+function afterFile(st) {
+  refreshRecent();
+  return !!st;
 }
 
 // To be called before the map is replaced. Resolves to true if that may go on:
@@ -1474,7 +1517,12 @@ async function doNew() {
 }
 async function doOpen() {
   if (!await mayLeave()) return;
-  const json = await pickFile([{ name: 'Mindloom map', extensions: ['mindloom'] }], '.mindloom,.json');
+  if (S.has_files) {
+    const path = await tauri.dialog.open({ multiple: false, filters: MAP_FILTER });
+    if (path) afterFile(await replaceMap('open_file', { path }));
+    return;
+  }
+  const json = await pickFile(MAP_FILTER, '.mindloom,.json');
   if (json !== null) await replaceMap('load_json', { json });
 }
 async function doImport() {
@@ -1486,8 +1534,9 @@ const reported = (p) => p.catch((e) => toast(String(e.message || e)));
 
 // The file keys, which work while editing too. Returns true if it was one.
 function fileKey(e) {
-  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return false;
-  const run = { s: doSave, o: doOpen, n: doNew }[e.key.toLowerCase()];
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return false;
+  const k = e.key.toLowerCase();
+  const run = e.shiftKey ? { s: () => doSave(true) }[k] : { s: () => doSave(), o: doOpen, n: doNew }[k];
   if (!run) return false;
   e.preventDefault();
   if (!e.repeat) reported(run());
@@ -1499,6 +1548,95 @@ if (!tauri) addEventListener('beforeunload', (e) => {
   const typed = editing && JSON.stringify(readEditor()) !== editing.before;
   if (S?.modified || typed) { e.preventDefault(); e.returnValue = true; }
 });
+
+// Recent files, next to Open. The list is kept by Rust.
+async function refreshRecent() {
+  if (!S.has_files) return;
+  try {
+    const { files } = await call('recent_files');
+    const option = (text, value, title = '') => Object.assign(new Option(text, value), { title });
+    $('b-recent').replaceChildren(option('Recent...', ''),
+      ...files.map((f) => option(`${f.name}  (${f.folder})`, 'f' + f.path, f.path)),
+      ...(files.length ? [option('Clear this list', 'clear')] : []));
+  } catch (e) { /* only a convenience */ }
+}
+$('b-recent').onchange = (e) => {
+  const v = e.target.value;
+  e.target.value = '';
+  if (v === 'clear') reported(call('clear_recent').then(refreshRecent));
+  else if (v) reported(openRecent(v.slice(1)));
+};
+async function openRecent(path) {
+  if (await mayLeave()) afterFile(await replaceMap('open_file', { path }));
+}
+
+// ---------- Recovery ----------
+// Rust writes the copy only if something changed since the last one.
+let closing = false, copyFailed = false;
+async function updateRecovery() {
+  if (closing || !S?.has_files) return;
+  try {
+    let typed = {};
+    if (editing && editing.id != null) {
+      const lines = readEditor();
+      if (JSON.stringify(lines) !== editing.before) typed = { id: editing.id, lines };
+    }
+    await call('update_recovery', typed);
+    copyFailed = false;
+  } catch (e) {
+    if (!copyFailed) toast(String(e.message || e));
+    copyFailed = true; // said once, not every few seconds
+  }
+}
+
+// Offers what earlier runs left after a crash, one copy at a time.
+async function offerRecovery() {
+  const { copies } = await call('list_recovery');
+  for (const c of copies) {
+    const answer = await ask(`Recover "${c.name || 'Untitled'}"?`,
+      `Mindloom closed with unsaved changes. This copy is from ${new Date(c.time * 1000).toLocaleString()}.`, [
+        ['recover', 'Recover', 'Open the copy (Enter)'],
+        ['discard', 'Discard', 'Remove the copy for good'],
+        ['cancel', 'Later', 'Keep the copy and ask at the next start (Esc)'],
+      ]);
+    if (answer === 'discard') await call('discard_recovery', { copy: c.id });
+    else {
+      if (answer === 'recover') await replaceMap('recover', { copy: c.id });
+      return;
+    }
+  }
+}
+
+// ---------- Desktop window ----------
+async function startFiles() {
+  const win = tauri.window.getCurrentWindow();
+  await win.onCloseRequested(async (e) => {
+    e.preventDefault();
+    if (closing || !await mayLeave()) return;
+    closing = true;
+    try {
+      await call('drop_recovery');
+      await win.destroy();
+    } catch (x) {
+      closing = false;
+      toast(String(x.message || x));
+    }
+  });
+  refreshRecent();
+  $('b-recent').hidden = $('b-save-as').hidden = false;
+  addEventListener('focus', refreshRecent); // another window may have changed it
+  setInterval(updateRecovery, 2000);
+  addEventListener('visibilitychange', updateRecovery);
+  await offerRecovery();
+}
+let shownTitle = '';
+function showWindowTitle() {
+  const mark = S.modified ? '\u25cf ' : '';
+  const title = S.has_files ? `${mark}${S.file?.name || 'Untitled'} - Mindloom` : mark + 'Mindloom';
+  if (title === shownTitle) return;
+  document.title = shownTitle = title;
+  if (S.has_files) reported(tauri.window.getCurrentWindow().setTitle(title));
+}
 
 async function doExport(format) {
   const r = await call('export', { format });
@@ -1513,7 +1651,8 @@ async function doExport(format) {
 // ---------- Toolbar and keys ----------
 $('b-new').onclick = () => reported(doNew());
 $('b-open').onclick = () => reported(doOpen());
-$('b-save').onclick = doSave;
+$('b-save').onclick = () => doSave();
+$('b-save-as').onclick = () => doSave(true);
 $('b-import').onclick = () => reported(doImport());
 $('b-undo').onclick = () => act('undo');
 $('b-redo').onclick = () => act('redo');
@@ -1532,7 +1671,7 @@ $('b-dark').onclick = () => act('set_dark', { on: !S.scene.dark_mode });
 $('b-export').onchange = (e) => { const f = e.target.value; e.target.value = ''; if (f) doExport(f).catch((x) => toast(String(x))); };
 
 addEventListener('keydown', (e) => {
-  if (leaving) return; // the question about unsaved changes has the keys
+  if (leaving || asking) return; // the question on screen has the keys
   if (pendingPaste) {
     const k = e.key.toLowerCase();
     if (k === 'n') closePaste('node');
@@ -1567,4 +1706,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('resize', () => applyView());
 
-(async () => { await act('state'); fit(); })();
+(async () => {
+  await act('state'); fit();
+  if (S.has_files) await reported(startFiles());
+})();

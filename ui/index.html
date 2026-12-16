@@ -11,7 +11,9 @@
   <div class="group">
     <button id="b-new" title="New map (Ctrl+N)">New</button>
     <button id="b-open" title="Open (Ctrl+O)">Open</button>
+    <select id="b-recent" title="Files opened or saved lately" hidden></select>
     <button id="b-save" title="Save (Ctrl+S)">Save</button>
+    <button id="b-save-as" title="Save in another file (Ctrl+Shift+S)" hidden>Save as</button>
   </div>
   <div class="group">
     <button id="b-undo" title="Undo (Ctrl+Z)">Undo</button>
@@ -115,14 +117,10 @@
   <div class="pc-hint">N node &nbsp; F free image &nbsp; Esc cancel</div>
 </div>
 
-<dialog id="unsaved" aria-labelledby="u-title">
-  <div id="u-title" class="pc-title">Save the changes to this map?</div>
-  <div class="pc-row">
-    <button id="u-save" title="Save, then go on (Enter)">Save</button>
-    <button id="u-discard" title="Lose the changes and go on">Don't save</button>
-    <button id="u-cancel" title="Go back to the map (Esc)">Cancel</button>
-  </div>
-  <div class="pc-hint">Without saving, the latest changes are lost.</div>
+<dialog id="ask" aria-labelledby="ask-title">
+  <div id="ask-title" class="pc-title"></div>
+  <div id="ask-row" class="pc-row"></div>
+  <div id="ask-hint" class="pc-hint"></div>
 </dialog>
 
 <div id="editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Text of the node" hidden spellcheck="false"></div>

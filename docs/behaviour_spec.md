@@ -95,10 +95,7 @@ drawings are out of scope.
   anything else is dropped and rendered again.
 * Export: vector graphics in SVG, LaTeX source in Markdown and OPML.
 
-## File safety (approved 16 Dec 2026, partly implemented)
-Done so far: "Unsaved changes", and "Before losing a map" except closing the
-desktop window. Until the rest is done, Save always asks where to save.
-
+## File safety (implemented)
 Goal: no action and no crash makes the user lose more than a few seconds of work
 without having been asked.
 
@@ -144,6 +141,7 @@ Recovery after a crash
   Recover or Discard. A recovered map is unsaved and keeps its original file.
   Closing the question without choosing keeps the copy for the next start.
 * Two windows of the app running together never touch each other's copy.
+* Text still being typed is in the copy too.
 * A failure to write the copy shows one message and does not stop the work.
 
 Recent files
@@ -186,8 +184,7 @@ duplicate, delete.
 | Text background colour | done |
 | Bold, italic, underline, strikethrough on single words, bulleted and numbered lists | done |
 | Font and size on single words, alignment of single lines | done |
-| File safety: unsaved changes mark, question before New, Open and Import | done |
-| File safety: current file, question on closing the window, safe writing, recovery, recent files | next |
+| File safety: current file, unsaved changes, safe writing, recovery after a crash, recent files | done |
 | Branch styles beyond tapered, dotted, straight; control points | next |
 | Notes, task check marks, branch labels | next |
 | Themes, branch thickness slider, shadows, background, auto focus | next |

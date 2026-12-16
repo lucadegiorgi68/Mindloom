@@ -1,6 +1,9 @@
 //! Command layer shared by the desktop shell and the dev server.
 //! Every UI action is a named command with JSON arguments, so the shell
 //! stays a thin wrapper and all behaviour is testable here.
+mod files;
+pub use mindmap_io::files::write_file;
+
 use mindmap_core::content::{self, Formula, Segment};
 use mindmap_core::rich::{self, Align, Line, ListKind};
 use mindmap_core::{build_scene, Document, LinkArrow, LinkStyle, MindMap, Shape};
@@ -8,6 +11,8 @@ use serde_json::{json, Value};
 
 pub struct Session {
     pub doc: Document,
+    file: Option<files::CurrentFile>,
+    files: Option<files::Files>,
 }
 
 fn id(args: &Value, key: &str) -> Result<u64, String> {
@@ -72,6 +77,8 @@ impl Session {
     pub fn new(title: &str) -> Self {
         Self {
             doc: Document::new(MindMap::new(title)),
+            file: None,
+            files: None,
         }
     }
 
@@ -81,6 +88,9 @@ impl Session {
             "can_undo": self.doc.can_undo(),
             "can_redo": self.doc.can_redo(),
             "modified": self.doc.is_modified(),
+            "file": self.file_json(),
+            // Whether maps are opened and saved here, or by the browser.
+            "has_files": self.files.is_some(),
             "root": self.doc.map.root,
             "roots": self.doc.map.roots(),
             "missing_formulas": self.doc.map.missing_formulas().iter()
@@ -106,6 +116,9 @@ impl Session {
     /// Runs one command. Editing commands return the new state; export
     /// commands return `{ "data": "..." }`.
     pub fn invoke(&mut self, cmd: &str, a: &Value) -> Result<Value, String> {
+        if let Some(done) = self.file_command(cmd, a) {
+            return done;
+        }
         match cmd {
             "state" => {}
             "add_child" => {
@@ -507,15 +520,16 @@ impl Session {
                 self.doc.redo();
             }
             "new" => {
-                *self = Session::new(text(a, "title").unwrap_or("Central idea"));
+                let map = MindMap::new(text(a, "title").unwrap_or("Central idea"));
+                self.replace_map(Document::new(map), None);
             }
             "load_json" => {
                 let map = mindmap_io::from_json(text(a, "json")?)?;
-                self.doc = Document::new(map);
+                self.replace_map(Document::new(map), None);
             }
             "import_opml" => {
                 let map = mindmap_io::from_opml(text(a, "xml")?)?;
-                self.doc = Document::new_unsaved(map);
+                self.replace_map(Document::new_unsaved(map), None);
             }
             "save_json" => {
                 // Nothing is saved until the caller has written the data, and

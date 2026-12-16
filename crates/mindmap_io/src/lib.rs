@@ -1,4 +1,5 @@
 //! Import and export for Mindloom maps.
+pub mod files;
 mod fontdata;
 use mindmap_core::content::{self, Piece, Run, Segment};
 use mindmap_core::rich::{self, ListKind, Marks};
