@@ -42,7 +42,7 @@ Il dev server serve la UI su http://127.0.0.1:5173 con la vera logica Rust. Per 
 * Ogni gesto dell'utente che modifica il documento è un solo passo di undo.
 * Ogni nuova funzione ha almeno un test. Oggi i test sono 55 e devono restare verdi.
 * Non rompere il formato `.mindloom` senza un piano di migrazione. Le immagini sono salvate una sola volta nel file, quelle identiche condivise, quelle inutilizzate scartate al salvataggio.
-* Per aggiungere un font: file `.woff2` in `ui/fonts`, voce in `crates/mindmap_core/src/fonts.rs`, nomi dei file in `crates/mindmap_io/src/fontdata.rs`, licenza in `ui/fonts/LICENSES.txt`.
+* Per aggiungere un font: file `.woff2` in `ui/fonts`, voce in `crates/mindmap_core/src/fonts.rs`, nomi dei file in `crates/mindmap_io/src/fontdata.rs`, licenza in `ui/fonts/LICENSES.txt`, poi rigenerare `crates/mindmap_core/src/font_metrics.rs` con `tools/font_metrics.html`.
 * Modifiche piccole e mirate, un tema per volta. Spiega cosa hai cambiato e come l'hai verificato.
 
 ## Cosa non fare

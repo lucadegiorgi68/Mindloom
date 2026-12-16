@@ -25,36 +25,22 @@ pub fn image_pad(framed: bool) -> f32 {
     }
 }
 
-/// Rough text measurement. The frontend can replace this later with real
-/// font metrics through `layout_with`.
-pub fn estimate_size(text: &str, font: &str, font_size: f32, framed: bool) -> (f32, f32) {
-    let lines: Vec<&str> = if text.is_empty() {
-        vec![""]
-    } else {
-        text.lines().collect()
-    };
-    let longest = lines
-        .iter()
-        .map(|l| l.chars().count())
-        .max()
-        .unwrap_or(0)
-        .max(2);
-    let pad = if framed { 36.0 } else { 14.0 };
-    let w = longest as f32 * font_size * crate::fonts::resolve(font).width + pad;
-    let h = lines.len() as f32 * font_size * 1.3 + pad * 0.8;
-    (w, h)
-}
+/// Headroom over the summed glyph widths, for kerning and rounding.
+const TEXT_SLACK: f32 = 1.02;
 
-/// Measures a label: (text, font name, font size, framed) to (width, height).
-pub type Measure<'a> = &'a dyn Fn(&str, &str, f32, bool) -> (f32, f32);
+/// Size of a label: its longest line and its line count, plus padding.
+pub fn text_size(text: &str, font: &str, bold: bool, font_size: f32, framed: bool) -> (f32, f32) {
+    let longest = text
+        .lines()
+        .map(|l| crate::fonts::text_width(l, font, bold, font_size) * TEXT_SLACK)
+        // An empty label still needs something to click on.
+        .fold(font_size, f32::max);
+    let pad = if framed { 36.0 } else { 14.0 };
+    let lines = text.lines().count().max(1) as f32;
+    (longest + pad, lines * font_size * 1.3 + pad * 0.8)
+}
 
 pub fn layout(map: &MindMap) -> BTreeMap<NodeId, Rect> {
-    layout_with(map, &|text, font, size, framed| {
-        estimate_size(text, font, size, framed)
-    })
-}
-
-pub fn layout_with(map: &MindMap, measure: Measure) -> BTreeMap<NodeId, Rect> {
     let mut sizes = BTreeMap::new();
     for (id, n) in &map.nodes {
         let framed = n.shape != crate::model::Shape::None;
@@ -65,14 +51,14 @@ pub fn layout_with(map: &MindMap, measure: Measure) -> BTreeMap<NodeId, Rect> {
                 let tw = if n.text.is_empty() {
                     0.0
                 } else {
-                    measure(&n.text, &n.font, n.font_size, false).0
+                    text_size(&n.text, &n.font, n.bold, n.font_size, false).0
                 };
                 (
                     iw.max(tw) + pad * 2.0,
                     ih + caption_height(&n.text, n.font_size) + pad * 2.0,
                 )
             }
-            None => measure(&n.text, &n.font, n.font_size, framed),
+            None => text_size(&n.text, &n.font, n.bold, n.font_size, framed),
         };
         sizes.insert(*id, size);
     }

@@ -39,7 +39,6 @@ Prossimo:
 
 * Formule matematiche e reazioni chimiche: LaTeX salvato nel nodo, resa con MathJax e mhchem in SVG incluso in locale, anteprima dal vivo con i pulsanti Formula e Reazione, layout sulla misura reale della formula, SVG salvato nel file `.mindloom`, export SVG e LaTeX in Markdown e OPML. Le molecole strutturali sono fuori ambito.
 * Colore di sfondo del testo di un nodo: scelta dalla barra formato con opzione nessuno (predefinita), segue la dimensione del contenuto, salvato nel file e incluso nell'export SVG.
-* Misura reale del testo: oggi la larghezza è stimata da una media per font, con un margine.
 * Stili di ramo oltre rastremato, punteggiato e dritto, più punti di controllo.
 * Sottolineatura, allineamento, note, spunte attività, etichette sui rami.
 * Temi, cursore spessore ramo, ombre, sfondo, auto focus.
@@ -50,7 +49,7 @@ Non previsto per ora: task board, whiteboard, idee con AI, collaborazione.
 
 ## Limiti noti
 
-* La larghezza del testo è stimata per font, quindi con testi insoliti, per esempio tutto maiuscolo, le cornici possono risultare un po' lasche o strette.
+* Le etichette sono misurate con le larghezze reali dei font incorporati. Restano stimati solo i caratteri che quei font non hanno (greco, ideogrammi, emoji).
 * Il guscio Tauri è scritto ma finora compilato solo in CI, non sulla macchina dove è stato creato.
 
 ## Come riprendere

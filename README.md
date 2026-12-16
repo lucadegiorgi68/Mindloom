@@ -26,7 +26,9 @@ Seven open licensed fonts are bundled in `ui/fonts` (SIL Open Font License, see
 Montserrat, Lora, Caveat, Patrick Hand, Pacifico and Source Code Pro. The
 catalogue lives in `crates/mindmap_core/src/fonts.rs`, which is the only place
 to edit to add a font (drop the `.woff2` files in `ui/fonts`, add an entry, and
-add the file names to `crates/mindmap_io/src/fontdata.rs`). Each node has its
+add the file names to `crates/mindmap_io/src/fontdata.rs`, then rebuild
+`crates/mindmap_core/src/font_metrics.rs` with `tools/font_metrics.html`, which
+explains how). Each node has its
 own font, new branches inherit their parent's font, and exported SVGs embed
 just the fonts and weights the map uses.
 
@@ -86,8 +88,7 @@ on save) and are embedded in the SVG export.
 
 ## Known limits
 
-* Text width is estimated from a per font average (measured in a browser, plus
-  headroom), so frames can be slightly loose or tight with unusual text such as
-  all capitals. Measuring each label for real is a later layout task.
+* Labels are measured with the real glyph widths of the bundled fonts. Only
+  characters those fonts lack (Greek, ideographs, emoji) are still estimated.
 * The Tauri shell is written but has only been built in CI, not on the machine
   that authored it.

@@ -277,6 +277,31 @@ fn layout_width_depends_on_the_font() {
     assert!(width("Open Sans") < width("Montserrat"));
 }
 
+#[test]
+fn label_width_follows_the_real_glyphs() {
+    let w = |t: &str, bold| fonts::text_width(t, "Open Sans", bold, 20.0);
+    assert!(w("ELECTRON", false) > w("electron", false));
+    assert!(w("iii", false) < w("WWW", false) / 2.0);
+    assert!(w("electron", true) > w("electron", false));
+    // Two letters add up, and size scales.
+    assert!((w("ab", false) - w("a", false) - w("b", false)).abs() < 0.01);
+    assert!((fonts::text_width("ab", "Open Sans", false, 40.0) - 2.0 * w("ab", false)).abs() < 0.01);
+    // Characters the font lacks still take room.
+    assert!(w("\u{6f22}\u{5b57}", false) > 30.0);
+    assert!(w("\u{3b1}", false) > 5.0);
+}
+
+#[test]
+fn every_bundled_font_file_has_real_metrics() {
+    for f in fonts::FONTS {
+        for (_, file) in f.files {
+            let t = font_metrics::advances(file).unwrap_or_else(|| panic!("no metrics for {file}"));
+            let ascii = t.iter().find(|(first, _)| *first == 0x20).unwrap();
+            assert_eq!(ascii.1.len(), 95, "{file} covers printable ASCII");
+        }
+    }
+}
+
 // ---------- links ----------
 
 fn two_far_nodes() -> (MindMap, u64, u64) {
