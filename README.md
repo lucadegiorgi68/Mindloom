@@ -32,6 +32,20 @@ explains how). Each node has its
 own font, new branches inherit their parent's font, and exported SVGs embed
 just the fonts and weights the map uses.
 
+## Formulas
+
+While editing a label, the Formula button writes `\( \)` and the Reaction button
+`\(\ce{ }\)`: type LaTeX, or a reaction such as `2H2 + O2 -> 2H2O`, between
+them. A preview shows the result, or what is wrong. Formulas can sit in the
+middle of text; one alone on its line takes the large style. A dollar sign is
+just a dollar sign.
+
+Formulas are typeset by MathJax 3.2.2 with mhchem (Apache 2.0), bundled in
+`ui/vendor/mathjax`, so nothing is downloaded. The drawings are checked by Rust,
+stored in the `.mindloom` file and embedded in the SVG export. Markdown gets
+`$...$`, OPML the source as typed. Accented letters inside `\text{}` use a
+system font; outside the formula they use the font of the node.
+
 ## Layout
 
 | Path | Purpose |
@@ -45,7 +59,7 @@ just the fonts and weights the map uses.
 ## Develop
 
 ```
-cargo test                                              # 55 tests
+cargo test                                              # 109 tests
 cargo run -p mindmap_api --example dev_server           # UI at http://127.0.0.1:5173
 cargo run -p mindmap_io --example sample -- out.svg     # render a sample map
 ```
@@ -90,5 +104,7 @@ on save) and are embedded in the SVG export.
 
 * Labels are measured with the real glyph widths of the bundled fonts. Only
   characters those fonts lack (Greek, ideographs, emoji) are still estimated.
+* The editor shows the LaTeX source at the size of the label, so long formulas
+  wrap while they are being edited.
 * The Tauri shell is written but has only been built in CI, not on the machine
   that authored it.

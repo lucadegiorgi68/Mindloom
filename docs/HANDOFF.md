@@ -34,10 +34,11 @@ Fatto:
 * Modalità scura, auto layout, ripulisci, adatta alla vista, pan e zoom.
 * Salva e apri `.mindloom`, export SVG, Markdown, OPML, import OPML.
 * Immagini: come nodo (con didascalia) o libere sul canvas, ridimensionamento, incolla, trascina, salvataggio, export SVG.
+* Misura reale del testo con le larghezze dei font (`font_metrics.rs`, generato da `tools/font_metrics.html`).
+* Formule matematiche e reazioni chimiche: LaTeX tra `\(` e `\)` nel testo del nodo, resa con MathJax 3.2.2 e mhchem inclusi in locale, anteprima dal vivo con i pulsanti Formula e Reaction, SVG controllato in Rust e salvato nel file, export SVG, Markdown (`$...$`) e OPML. Le molecole strutturali sono fuori ambito.
 
 Prossimo:
 
-* Formule matematiche e reazioni chimiche: LaTeX salvato nel nodo, resa con MathJax e mhchem in SVG incluso in locale, anteprima dal vivo con i pulsanti Formula e Reazione, layout sulla misura reale della formula, SVG salvato nel file `.mindloom`, export SVG e LaTeX in Markdown e OPML. Le molecole strutturali sono fuori ambito.
 * Colore di sfondo del testo di un nodo: scelta dalla barra formato con opzione nessuno (predefinita), segue la dimensione del contenuto, salvato nel file e incluso nell'export SVG.
 * Stili di ramo oltre rastremato, punteggiato e dritto, più punti di controllo.
 * Sottolineatura, allineamento, note, spunte attività, etichette sui rami.
@@ -55,6 +56,6 @@ Non previsto per ora: task board, whiteboard, idee con AI, collaborazione.
 ## Come riprendere
 
 1. Apri la cartella del progetto con Claude. `CLAUDE.md` viene letto da solo e importa piano, specifica e questo file.
-2. Esegui `cargo test` e controlla che i 55 test passino, oppure guarda la CI su GitHub.
+2. Esegui `cargo test` e controlla che i 109 test passino, oppure guarda la CI su GitHub.
 3. Avvia il dev server e apri la UI nel browser.
-4. Parti dal primo punto di "Prossimo", le formule. La misura reale del testo è collegata: le formule richiedono layout sulla misura reale, quindi conviene farle in sequenza.
+4. Parti dal primo punto di "Prossimo", il colore di sfondo del testo. La dimensione del contenuto, formule comprese, è già calcolata in `layout.rs` e `content.rs`.

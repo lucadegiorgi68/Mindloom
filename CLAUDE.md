@@ -40,14 +40,15 @@ Il dev server serve la UI su http://127.0.0.1:5173 con la vera logica Rust. Per 
 
 * Il disegno organico è deterministico: la stessa mappa deve dare sempre lo stesso risultato. Niente casualità non seminata.
 * Ogni gesto dell'utente che modifica il documento è un solo passo di undo.
-* Ogni nuova funzione ha almeno un test. Oggi i test sono 55 e devono restare verdi.
+* Ogni nuova funzione ha almeno un test. Oggi i test sono 109 e devono restare verdi.
 * Non rompere il formato `.mindloom` senza un piano di migrazione. Le immagini sono salvate una sola volta nel file, quelle identiche condivise, quelle inutilizzate scartate al salvataggio.
 * Per aggiungere un font: file `.woff2` in `ui/fonts`, voce in `crates/mindmap_core/src/fonts.rs`, nomi dei file in `crates/mindmap_io/src/fontdata.rs`, licenza in `ui/fonts/LICENSES.txt`, poi rigenerare `crates/mindmap_core/src/font_metrics.rs` con `tools/font_metrics.html`.
+* Gli SVG delle formule passano sempre dal controllo in `crates/mindmap_core/src/formula.rs`, anche quando arrivano da un file. Non inserirli mai nella pagina o negli export senza quel controllo.
 * Modifiche piccole e mirate, un tema per volta. Spiega cosa hai cambiato e come l'hai verificato.
 
 ## Cosa non fare
 
-* Non aggiungere dipendenze pesanti senza chiedere. MathJax con mhchem, incluso in locale, è già approvato per le formule.
+* Non aggiungere dipendenze pesanti senza chiedere. MathJax 3.2.2 con mhchem sta in `ui/vendor/mathjax`, senza modifiche.
 * Non toccare `.github/workflows/ci.yml` o `src-tauri/` senza motivo: il guscio Tauri è stato compilato solo in CI.
 * Non introdurre funzioni elencate come "non previste" nella specifica (task board, whiteboard, AI, collaborazione).
 * Non firmare le build e non aggiungere servizi cloud.

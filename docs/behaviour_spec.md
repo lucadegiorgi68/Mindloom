@@ -52,16 +52,22 @@ Nothing is ever copied from Ayoa.
   longest side. Pictures are stored once in the `.mindloom` file (identical ones
   shared, unused ones dropped on save) and embedded in the SVG export.
 
-## Formulas (to build)
+## Formulas (implemented)
 Scope: mathematical formulas and chemical reactions. Structural molecule
 drawings are out of scope.
 
-* A node can hold a formula, also inline with text, stored as LaTeX source.
+* A node can hold a formula, also inline with text, stored as LaTeX source
+  between `\(` and `\)`. A reaction is `\(\ce{...}\)`. A dollar sign is text.
+* A formula alone on its line takes the large style, otherwise the inline one.
+  It cannot span lines. Delimiters that are empty or never closed are text.
+* A formula with an error is saved as typed and shows its source.
 * Rendering: MathJax with the mhchem extension, SVG output, bundled locally.
 * The editor shows a live preview and has two buttons: Formula and Reaction.
+* Saving a label with its formulas is one undo step.
 * Layout uses the measured size of the rendered formula, not the text estimate.
 * The generated SVG is also stored in the `.mindloom` file, so the Rust export
-  works without rendering again.
+  works without rendering again. Only plain drawings are accepted from a file;
+  anything else is dropped and rendered again.
 * Export: vector graphics in SVG, LaTeX source in Markdown and OPML.
 
 ## Display options
@@ -86,7 +92,7 @@ duplicate, delete.
 | Second and further central ideas: own tree, own colour, drag, link, delete, all exports | done |
 | Save and open (.mindloom), export SVG, Markdown, OPML, import OPML | done |
 | Images: as a node (with optional caption) or free on the canvas, resize, paste, drop, save, SVG export | done |
-| Formulas and chemical reactions | next |
+| Formulas and chemical reactions: inline or alone, live preview, save, all exports | done |
 | Text background colour | next |
 | Branch styles beyond tapered, dotted, straight; control points | next |
 | Underline, alignment, notes, task check marks, branch labels | next |
