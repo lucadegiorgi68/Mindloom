@@ -47,11 +47,15 @@ button.on { background: rgba(26, 140, 255, 0.2); color: var(--accent); }
 /* List items of the editor. Lines without a number start the count again. */
 #editor { counter-reset: item; }
 #editor > div:not([data-list=Number]) { counter-reset: item; }
-#editor > [data-list=Bullet], #editor > [data-list=Number] { text-align: left; padding-left: 1.5em; position: relative; }
+#editor > [data-list=Bullet], #editor > [data-list=Number] { text-align: left !important; padding-left: 1.5em; position: relative; }
 #editor > [data-list]::before { position: absolute; left: 0; width: 1.1em; text-align: right; }
 #editor > [data-list=Bullet]::before { content: "\2022"; }
 #editor > [data-list=Number] { counter-increment: item; }
 #editor > [data-list=Number]::before { content: counter(item) "."; }
+/* Lines are centred unless told otherwise; list items move as a block. */
+#editor > [data-align=Left] { text-align: left; }
+#editor > [data-align=Right] { text-align: right; }
+#editor > [data-align=Right]:not([data-list=None]) { width: fit-content; margin-left: auto; }
 button.ico { padding: 6px 8px; }
 button.ico svg { display: block; width: 20px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8;
   stroke-linecap: round; }
@@ -135,6 +139,15 @@ body.dark .ih { fill: #1c1f26; }
 #mathbar { position: fixed; z-index: 8; transform: translateX(-50%); padding: 4px; background: var(--bar);
   border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); max-width: 90vw; }
 .mb-row { display: flex; gap: 2px; justify-content: center; }
+.mb-row + .mb-row, #m-menu + .mb-row { margin-top: 2px; }
+#f-align { display: flex; }
+button.drop { border: 1px solid var(--line); text-align: left; white-space: nowrap; }
+button.drop::after { content: "\25BE"; float: right; margin-left: 8px; color: var(--muted); }
+#m-font { width: 160px; }
+#m-size { width: 64px; }
+#m-menu { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; width: 0; min-width: 100%; margin: 4px 0;
+  padding: 4px 0; border: solid var(--line); border-width: 1px 0; }
+#m-menu button { font-size: 16px; }
 #preview { padding: 8px 10px 6px; border-top: 1px solid var(--line); margin-top: 4px; text-align: center;
   font-size: 18px; max-height: 40vh; overflow: auto; white-space: pre-wrap; }
 #preview svg { overflow: visible; }

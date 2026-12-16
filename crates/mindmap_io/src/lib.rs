@@ -212,7 +212,13 @@ pub fn scene_to_svg_with(
                 b.rect.left(), b.rect.top(), b.rect.w, b.rect.h, esc(&b.color)
             );
         }
-        let mut label = |x: f32, y: f32, anchor: &str, line: &str, m: Marks| {
+        let mut label = |x: f32,
+                         y: f32,
+                         anchor: &str,
+                         line: &str,
+                         m: Marks,
+                         font: &str,
+                         size: f32| {
             let strokes = match (m.underline, m.strike) {
                 (false, false) => "",
                 // Blanks at the ends are drawn too, so the stroke has no gaps.
@@ -224,8 +230,8 @@ pub fn scene_to_svg_with(
             };
             let _ = write!(
                 s,
-                "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"{}\" font-family=\"{}\" font-size=\"{:.0}\" fill=\"{}\" font-weight=\"{}\" font-style=\"{}\"{}>{}</text>",
-                x, y, anchor, esc(&n.font_stack), n.font_size, fg,
+                "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"{}\" font-family=\"{}\" font-size=\"{}\" fill=\"{}\" font-weight=\"{}\" font-style=\"{}\"{}>{}</text>",
+                x, y, anchor, esc(mindmap_core::fonts::resolve(font).stack), size, fg,
                 if m.bold { "700" } else { "400" },
                 if m.italic { "italic" } else { "normal" },
                 strokes,
@@ -242,13 +248,21 @@ pub fn scene_to_svg_with(
             };
             for (i, line) in lines.iter().enumerate() {
                 let y = n.text_baseline - (lines.len() - 1 - i) as f32 * n.font_size * 1.25;
-                label(r.cx, y, "middle", line, marks);
+                label(r.cx, y, "middle", line, marks, &n.font, n.font_size);
             }
             continue;
         }
         for run in &n.runs {
-            if let Run::Text { x, y, text, marks } = run {
-                label(*x, *y, "start", text, *marks);
+            if let Run::Text {
+                x,
+                y,
+                text,
+                marks,
+                font,
+                size,
+            } = run
+            {
+                label(*x, *y, "start", text, *marks, font, *size);
             }
         }
         for run in &n.runs {
@@ -275,18 +289,18 @@ pub fn scene_to_svg_with(
 fn font_faces(scene: &Scene) -> String {
     let mut used: Vec<(String, u16)> = vec![];
     for n in &scene.nodes {
-        let mut add = |bold: bool| {
-            let key = (n.font.clone(), if bold { 700 } else { 400 });
+        let mut add = |font: &str, bold: bool| {
+            let key = (font.to_string(), if bold { 700 } else { 400 });
             if !used.contains(&key) {
                 used.push(key);
             }
         };
         if n.runs.is_empty() {
-            add(n.bold);
+            add(&n.font, n.bold);
         }
         for run in &n.runs {
-            if let Run::Text { marks, .. } = run {
-                add(marks.bold);
+            if let Run::Text { marks, font, .. } = run {
+                add(font, marks.bold);
             }
         }
     }
@@ -358,7 +372,7 @@ fn markdown_line(pieces: &[Piece], dollars: bool) -> String {
     let mut bits: Vec<(String, Marks, bool)> = vec![];
     for p in pieces {
         match &p.segment {
-            Segment::Formula(f) => bits.push((format!("${}$", f.tex), p.marks, false)),
+            Segment::Formula(f) => bits.push((format!("${}$", f.tex), p.style.marks, false)),
             Segment::Text(t) => {
                 let t = if dollars {
                     t.replace('$', "\\$")
@@ -370,7 +384,7 @@ fn markdown_line(pieces: &[Piece], dollars: bool) -> String {
                 let tail = lead + core.len();
                 for (bit, blank) in [(&t[..lead], true), (core, false), (&t[tail..], true)] {
                     if !bit.is_empty() {
-                        bits.push((bit.to_string(), p.marks, blank));
+                        bits.push((bit.to_string(), p.style.marks, blank));
                     }
                 }
             }
@@ -398,13 +412,13 @@ fn markdown_line(pieces: &[Piece], dollars: bool) -> String {
 fn markdown_label(n: &Node) -> (String, Vec<String>) {
     let dollars = !content::formulas(&n.text).is_empty();
     let lines = content::pieces(n);
-    let signs = rich::list_signs(lines.iter().map(|(kind, _)| *kind));
+    let signs = rich::list_signs(lines.iter().map(|l| l.list));
     let mut head: Vec<String> = vec![];
     let mut rest: Vec<String> = vec![];
     let mut before = ListKind::None;
-    for ((kind, pieces), sign) in lines.iter().zip(signs) {
-        let line = markdown_line(pieces, dollars);
-        match kind {
+    for (l, sign) in lines.iter().zip(signs) {
+        let line = markdown_line(&l.pieces, dollars);
+        match l.list {
             ListKind::Bullet => rest.push(format!("* {line}")),
             ListKind::Number => rest.push(format!("{} {line}", sign.unwrap_or_default())),
             ListKind::None if rest.is_empty() => head.push(line),
@@ -416,7 +430,7 @@ fn markdown_label(n: &Node) -> (String, Vec<String>) {
                 rest.push(line);
             }
         }
-        before = *kind;
+        before = l.list;
     }
     (head.join(" "), rest)
 }

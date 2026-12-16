@@ -1,6 +1,6 @@
 use crate::content;
 use crate::formula::FormulaRender;
-use crate::rich::{ListKind, Span};
+use crate::rich::{Align, ListKind, Span};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -146,14 +146,19 @@ pub struct Node {
     pub underline: bool,
     #[serde(default)]
     pub strike: bool,
-    /// Marks on parts of the text, on top of the four above that hold for all
-    /// of it. Older files lack them.
+    /// Styles of parts of the text: marks on top of the four above that hold
+    /// for all of it, and fonts and sizes in place of those below. Older files
+    /// lack them.
     #[serde(default)]
     pub spans: Vec<Span>,
     /// How each line of the text starts; missing ones are plain. Older files
     /// lack them.
     #[serde(default)]
     pub lists: Vec<ListKind>,
+    /// Alignment of each line of the text; missing ones are centred. Older
+    /// files lack them.
+    #[serde(default)]
+    pub aligns: Vec<Align>,
     /// Hex colour behind the text. None, as in older files, leaves it bare.
     #[serde(default)]
     pub background: Option<String>,
@@ -190,6 +195,7 @@ impl Node {
             strike: false,
             spans: vec![],
             lists: vec![],
+            aligns: vec![],
             background: None,
             font_size: 20.0,
             font: default_font(),
@@ -360,8 +366,8 @@ impl MindMap {
         Some(new)
     }
 
-    /// Gives a node a plain text. Marks on single words and lists belonged to
-    /// the old text, so they go with it.
+    /// Gives a node a plain text. Styles of single words, lists and alignment
+    /// belonged to the old text, so they go with it.
     pub fn set_text(&mut self, id: NodeId, text: &str) -> bool {
         self.nodes
             .get_mut(&id)
@@ -370,6 +376,7 @@ impl MindMap {
                     n.text = text.to_string();
                     n.spans.clear();
                     n.lists.clear();
+                    n.aligns.clear();
                 }
             })
             .is_some()

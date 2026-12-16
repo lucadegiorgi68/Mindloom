@@ -2,7 +2,7 @@
 //! Every UI action is a named command with JSON arguments, so the shell
 //! stays a thin wrapper and all behaviour is testable here.
 use mindmap_core::content::{self, Formula, Segment};
-use mindmap_core::rich::{self, Line, ListKind};
+use mindmap_core::rich::{self, Align, Line, ListKind};
 use mindmap_core::{build_scene, Document, LinkArrow, LinkStyle, MindMap, Shape};
 use serde_json::{json, Value};
 
@@ -277,6 +277,12 @@ impl Session {
                     }
                     None => None,
                 };
+                let align: Option<Align> = match a.get("align") {
+                    Some(v) => {
+                        Some(serde_json::from_value(v.clone()).map_err(|_| "unknown alignment")?)
+                    }
+                    None => None,
+                };
                 let flag = |key: &str| a.get(key).and_then(Value::as_bool);
                 self.doc
                     .edit(|m| {
@@ -292,10 +298,13 @@ impl Session {
                             rich::set_list(n, l);
                         }
                         if let Some(f) = font {
-                            n.font = f.to_string();
+                            rich::set_font(n, f);
                         }
-                        if let Some(f) = a.get("font_size").and_then(Value::as_f64) {
-                            n.font_size = (f as f32).clamp(8.0, 80.0);
+                        if let Some(f) = num(a, "font_size") {
+                            rich::set_size(n, f);
+                        }
+                        if let Some(al) = align {
+                            rich::set_align(n, al);
                         }
                         Some(())
                     })

@@ -308,3 +308,63 @@ fn files_keep_formatting_and_older_ones_still_open() {
     assert_eq!(back.nodes[&id].text, m.nodes[&id].text);
     assert!(back.nodes[&id].spans.is_empty() && back.nodes[&id].background.is_none());
 }
+
+#[test]
+fn fonts_sizes_and_alignment_are_saved_and_drawn() {
+    let mut m = MindMap::new("Root");
+    let id = m.add_child(1, "").unwrap();
+    let text = r#"[{"parts":[{"text":"Un "},{"text":"titolo","font":"Lora","size":36}]},
+                   {"align":"Right","parts":[{"text":"sotto"}]}]"#;
+    m.set_rich_text(id, &lines(text));
+    let svg = to_svg(&m);
+    assert!(svg.contains("font-family=\"&apos;Lora&apos;") || svg.contains("font-family=\"'Lora'"));
+    assert!(svg.contains("font-size=\"36\"") && svg.contains("font-size=\"20\""));
+    assert!(svg.contains("@font-face{font-family:'Lora'"), "embedded");
+    assert!(!svg.contains("@font-face{font-family:'Pacifico'"));
+    assert_eq!(to_markdown(&m), "# Root\n\n* Un titolo sotto\n");
+
+    let json = to_json(&m);
+    let back = from_json(&json).unwrap();
+    assert_eq!(back.nodes[&id].spans, m.nodes[&id].spans);
+    assert_eq!(back.nodes[&id].aligns, m.nodes[&id].aligns);
+    assert_eq!(to_svg(&back), svg);
+
+    // Files written before there was an alignment.
+    let mut old: serde_json::Value = serde_json::from_str(&json).unwrap();
+    for n in old["map"]["nodes"].as_object_mut().unwrap().values_mut() {
+        assert!(n.as_object_mut().unwrap().remove("aligns").is_some());
+    }
+    let back = from_json(&old.to_string()).unwrap();
+    assert!(back.nodes[&id].aligns.is_empty());
+}
+
+#[test]
+fn the_background_of_an_aligned_caption_stays_in_its_node() {
+    let mut m = MindMap::new("Root");
+    let id = m.add_child(1, "").unwrap();
+    let asset = m.add_asset("image/png", "AAAA", 400, 100).unwrap();
+    let n = m.nodes.get_mut(&id).unwrap();
+    n.image = Some(mindmap_core::NodeImage {
+        asset,
+        width: 400.0,
+    });
+    n.background = Some("#fff4bf".into());
+    m.set_rich_text(
+        id,
+        &lines(r#"[{"align":"Left","parts":[{"text":"nota"}]}]"#),
+    );
+    let scene = mindmap_core::build_scene(&m);
+    let n = scene.nodes.iter().find(|n| n.id == id).unwrap();
+    let (b, image) = (
+        n.background.as_ref().unwrap().rect,
+        n.image.as_ref().unwrap().rect,
+    );
+    assert!(b.left() >= n.rect.left() && b.right() <= n.rect.right());
+    let mindmap_core::content::Run::Text { x, .. } = &n.runs[0] else {
+        panic!("a text");
+    };
+    assert!(
+        (x - image.left()).abs() < 1.0,
+        "it starts where the picture does"
+    );
+}

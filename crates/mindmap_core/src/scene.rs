@@ -44,8 +44,8 @@ pub struct SceneNode {
     #[serde(default)]
     pub background: Option<SceneBackground>,
     /// Text and formulas one by one, already placed. Only for a label with
-    /// formulas, mixed styles or lists: when not empty, it is drawn instead of
-    /// `text`.
+    /// formulas, mixed styles, lists or aligned lines: when not empty, it is
+    /// drawn instead of `text`.
     #[serde(default)]
     pub runs: Vec<Run>,
 }

@@ -40,12 +40,18 @@ lists. In a list Enter starts the next item, and on an empty item it ends the
 list; elsewhere Enter adds a sibling and Shift+Enter a new line. With a node
 only selected, the same buttons of the format bar act on its whole text.
 
+The same bar sets the font and the size of the selected words, or of what you
+type next, and aligns the lines the selection touches to the left, centre or
+right. In the format bar, font and alignment apply to the whole text, and A- and
+A+ change every size by the same amount, so larger words stay larger.
+
 The Background button of the format bar puts a colour behind the text, from a
 set of soft colours or of your choice, or takes it away. The text turns dark or
 light to stay readable.
 
 Everything is saved in the `.mindloom` file and drawn in the SVG export.
-Markdown gets the formatting and the lists, OPML the plain text.
+Markdown gets the marks and the lists but not fonts, sizes or alignment; OPML
+gets the plain text.
 
 ## Formulas
 
@@ -74,7 +80,7 @@ system font; outside the formula they use the font of the node.
 ## Develop
 
 ```
-cargo test                                              # 126 tests
+cargo test                                              # 136 tests
 cargo run -p mindmap_api --example dev_server           # UI at http://127.0.0.1:5173
 cargo run -p mindmap_io --example sample -- out.svg     # render a sample map
 ```

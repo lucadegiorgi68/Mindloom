@@ -135,8 +135,8 @@ function drawNode(n) {
     el('rect', { class: 'textbg', x: b.cx - b.w / 2, y: b.cy - b.h / 2, width: b.w, height: b.h, rx: 6,
       fill: bg.color, 'pointer-events': 'none' }, g);
   }
-  const label = (x, y, anchor, line, m) => {
-    const t = el('text', { x, y, 'text-anchor': anchor, 'font-family': n.font_stack, 'font-size': n.font_size,
+  const label = (x, y, anchor, line, m, stack = n.font_stack, size = n.font_size) => {
+    const t = el('text', { x, y, 'text-anchor': anchor, 'font-family': stack, 'font-size': size,
       'font-weight': m.bold ? 700 : 400, 'font-style': m.italic ? 'italic' : 'normal' }, g);
     const strokes = [m.underline && 'underline', m.strike && 'line-through'].filter(Boolean).join(' ');
     // Blanks at the ends are drawn too, so the stroke has no gaps.
@@ -146,7 +146,10 @@ function drawNode(n) {
   };
   if (n.runs.length) {
     for (const run of n.runs) {
-      if (run.kind === 'text') { label(run.x, run.y, 'start', run.text, run.marks); continue; }
+      if (run.kind === 'text') {
+        label(run.x, run.y, 'start', run.text, run.marks, stackOf(run.font), run.size);
+        continue;
+      }
       const f = el('g', { class: 'formula', transform: `translate(${run.x} ${run.y}) scale(${run.scale})` }, g);
       f.innerHTML = formulaBodies.get(run.key) || '';
       if (bg) f.style.color = bg.text_color;
@@ -706,6 +709,11 @@ for (const [b, kind] of [['f-bullet', 'Bullet'], ['f-number', 'Number']]) {
   $(b).onclick = () => { const m = meta(sel); m && act('set_format', { id: sel, list: allItems(m, kind) ? 'None' : kind }); };
 }
 
+const allAligned = (m, align) => m.lines.every((l) => l.align === align);
+for (const b of document.querySelectorAll('#f-align button')) {
+  b.onclick = () => sel !== null && act('set_format', { id: sel, align: b.dataset.align });
+}
+
 // Soft colours for the ground of a text, so it stays easy to read.
 const BACKGROUNDS = ['#ffe3e0', '#ffe9cc', '#fff4bf', '#e0f5d0', '#d2f3f1', '#d9ebff', '#e8dfff', '#fbe0f4', '#e6e9ef'];
 let bgOpen = null; // the node the picker is open for
@@ -751,6 +759,7 @@ function updateFormatBar() {
   $('f-strike').classList.toggle('on', m.strike);
   $('f-bullet').classList.toggle('on', allItems(m, 'Bullet'));
   $('f-number').classList.toggle('on', allItems(m, 'Number'));
+  for (const b of document.querySelectorAll('#f-align button')) b.classList.toggle('on', allAligned(m, b.dataset.align));
   $('f-background').classList.toggle('on', !!m.background);
   updateBackgroundPicker(m);
   $('f-color').value = n.color;
@@ -955,20 +964,38 @@ svg.addEventListener('wheel', (e) => {
 // ---------- Editing ----------
 const editor = $('editor');
 
-// The editor holds one <div> per line, with data-list on list items, and plain
-// b, i, u, s elements for the marks. Rust reads and writes the same thing as
-// lines of parts; nothing else that ends up in the editor is ever read.
+// The editor holds one <div> per line, with data-list and data-align, plain
+// b, i, u, s elements for the marks, and spans for words with a font or a size
+// of their own. Rust reads and writes the same thing as lines of parts; nothing
+// else that ends up in the editor is ever read.
 const MARK_TAGS = { bold: 'b', italic: 'i', underline: 'u', strike: 's' };
+const PART_KEYS = [...Object.keys(MARK_TAGS), 'font', 'size'];
+// Look of the text that has none of its own, and the zoom sizes are shown at.
+let base = { font: 'Open Sans', size: 20, k: 1 };
+// Catalogue name of the first family of a CSS list, or null.
+function fontNamed(css) {
+  const first = css.split(',')[0].trim().replace(/^["']|["']$/g, '').toLowerCase();
+  return S.fonts.find((f) => f.name.toLowerCase() === first)?.name || null;
+}
+// Null for what is not a size in pixels, like the keyword of a size on its way.
+const sizeOf = (css) => (/^[\d.]+px$/.test(css) ? Math.round(parseFloat(css) / base.k * 10) / 10 : null);
 
 function writeEditor(lines) {
   editor.replaceChildren(...(lines.length ? lines : [{ list: 'None', parts: [] }]).map((l) => {
     const row = document.createElement('div');
     row.dataset.list = l.list;
+    row.dataset.align = l.align || 'Center';
     for (const p of l.parts) {
       let node = document.createTextNode(p.text);
       for (const m in MARK_TAGS) {
         if (!p[m]) continue;
         const e = document.createElement(MARK_TAGS[m]);
+        e.appendChild(node); node = e;
+      }
+      if (p.font || p.size) {
+        const e = document.createElement('span');
+        if (p.font) e.style.fontFamily = `"${p.font}"`;
+        if (p.size) e.style.fontSize = p.size * base.k + 'px';
         e.appendChild(node); node = e;
       }
       row.appendChild(node);
@@ -981,40 +1008,45 @@ function writeEditor(lines) {
 function readEditor() {
   const lines = [];
   let cur = null;
-  const open = (list) => { cur = { list, parts: [] }; lines.push(cur); };
-  const walk = (node, marks, list) => {
+  const open = ([list, align]) => { cur = { list, align, parts: [] }; lines.push(cur); };
+  const walk = (node, marks, kind) => {
     for (const c of node.childNodes) {
       if (c.nodeType === Node.TEXT_NODE) {
-        if (!cur) open(list);
+        if (!cur) open(kind);
         c.data.split('\n').forEach((text, i) => {
-          if (i) open(list);
+          if (i) open(kind);
           // Editing can cut a text in pieces that look the same: they are one.
           const last = cur.parts[cur.parts.length - 1];
-          if (last && Object.keys(MARK_TAGS).every((m) => last[m] === marks[m])) last.text += text;
+          if (last && PART_KEYS.every((m) => last[m] === marks[m])) last.text += text;
           else if (text) cur.parts.push({ text, ...marks });
         });
       } else if (c.nodeName === 'BR') {
         // The last break of a line only holds the line open.
-        if (!cur) open(list);
-        if (c.nextSibling) open(list);
+        if (!cur) open(kind);
+        if (c.nextSibling) open(kind);
       } else if (c.nodeName === 'DIV' || c.nodeName === 'P') {
-        const own = c.dataset.list || 'None';
+        const own = [c.dataset.list || 'None', c.dataset.align || 'Center'];
         open(own);
         walk(c, marks, own);
         cur = null;
       } else if (c.nodeType === Node.ELEMENT_NODE) {
         const s = c.style, line = s.textDecorationLine || s.textDecoration || '';
         const weight = s.fontWeight, tag = c.nodeName;
+        const font = fontNamed(s.fontFamily) || marks.font || base.font;
+        const size = sizeOf(s.fontSize) || marks.size || base.size;
         walk(c, {
           bold: weight ? weight === 'bold' || +weight >= 600 : marks.bold || tag === 'B' || tag === 'STRONG',
           italic: s.fontStyle ? s.fontStyle === 'italic' : marks.italic || tag === 'I' || tag === 'EM',
           underline: marks.underline || tag === 'U' || line.includes('underline'),
           strike: marks.strike || tag === 'S' || tag === 'STRIKE' || tag === 'DEL' || line.includes('line-through'),
-        }, list);
+          // Null is the look of the node.
+          font: font === base.font ? null : font,
+          size: size === base.size ? null : size,
+        }, kind);
       }
     }
   };
-  walk(editor, { bold: false, italic: false, underline: false, strike: false }, 'None');
+  walk(editor, { bold: false, italic: false, underline: false, strike: false, font: null, size: null }, ['None', 'Center']);
   return lines;
 }
 const textOf = (lines) => lines.map((l) => l.parts.map((p) => p.text).join('')).join('\n');
@@ -1037,16 +1069,93 @@ function toggleList(kind) {
   for (const d of rows) d.dataset.list = off ? 'None' : kind;
   editorChanged();
 }
+function setAlign(align) {
+  for (const d of pickedRows()) d.dataset.align = align;
+  editorChanged();
+}
+
+// The browser applies a font by name, also to what is about to be typed with no
+// selection. For sizes it only has seven steps: the largest stands in for the
+// one wanted, which replaces it wherever it lands.
+const STAND_IN = 'xxx-large';
+let newSize = null; // the size the stand-in is for
+let nextSize = null; // { node, offset, size }: size of the text typed at this caret
+function applyFont(name) {
+  document.execCommand('styleWithCSS', false, true);
+  document.execCommand('fontName', false, name);
+  editorChanged();
+}
+function applySize(size) {
+  const s = getSelection();
+  newSize = size;
+  document.execCommand('styleWithCSS', false, true);
+  document.execCommand('fontSize', false, 7);
+  nextSize = s.isCollapsed ? { node: s.anchorNode, offset: s.anchorOffset, size } : null;
+  editorChanged();
+}
+function settleSizes() {
+  for (const e of editor.querySelectorAll('[style*="font-size"]')) {
+    if (e.style.fontSize.endsWith(STAND_IN)) e.style.fontSize = newSize * base.k + 'px';
+  }
+}
+// Font and size at the start of the selection, or of what is typed next.
+function currentStyle() {
+  const s = getSelection();
+  if (!s.rangeCount || !editor.contains(s.anchorNode)) return base;
+  if (nextSize && (s.anchorNode !== nextSize.node || s.anchorOffset !== nextSize.offset)) nextSize = null;
+  const r = s.getRangeAt(0);
+  let at = r.startContainer;
+  if (!s.isCollapsed) {
+    // The first text selected, which can come after where the selection starts.
+    const texts = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+    for (let t = texts.nextNode(); t; t = texts.nextNode()) {
+      if (r.intersectsNode(t) && !(t === r.startContainer && r.startOffset === t.length)) { at = t; break; }
+    }
+  }
+  const look = getComputedStyle(at.nodeType === Node.TEXT_NODE ? at.parentNode : at);
+  const font = s.isCollapsed ? document.queryCommandValue('fontName') : look.fontFamily;
+  return { font: fontNamed(font) || fontNamed(look.fontFamily) || base.font, size: nextSize?.size || sizeOf(look.fontSize) || base.size };
+}
+
+const SIZES = [10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 60, 72];
+let menuOpen = null; // 'font', 'size' or null
+function toggleMenu(kind) {
+  menuOpen = menuOpen === kind ? null : kind;
+  const now = currentStyle(), menu = $('m-menu');
+  const items = menuOpen === 'font' ? S.fonts.map((f) => f.name)
+    : [...new Set([...SIZES, now.size])].sort((a, b) => a - b);
+  menu.replaceChildren(...items.map((v) => {
+    const b = document.createElement('button');
+    b.textContent = v;
+    if (menuOpen === 'font') b.style.fontFamily = stackOf(v);
+    b.classList.toggle('on', v === now[menuOpen]);
+    b.onclick = () => { const apply = menuOpen === 'font' ? applyFont : applySize; closeMenu(); apply(v); };
+    return b;
+  }));
+  menu.hidden = !menuOpen;
+  placeMathBar();
+}
+function closeMenu() { menuOpen = null; $('m-menu').hidden = true; }
+$('m-font').onclick = () => toggleMenu('font');
+$('m-size').onclick = () => toggleMenu('size');
+
 function updateMarkButtons() {
   if (editor.hidden) return;
+  const now = currentStyle();
+  $('m-font').textContent = now.font; $('m-font').style.fontFamily = stackOf(now.font);
+  $('m-size').textContent = now.size;
   for (const b of document.querySelectorAll('#mathbar [data-mark]')) b.classList.toggle('on', document.queryCommandState(b.dataset.mark));
   const rows = pickedRows();
+  for (const b of document.querySelectorAll('#mathbar [data-align]')) {
+    b.classList.toggle('on', rows.length > 0 && rows.every((d) => (d.dataset.align || 'Center') === b.dataset.align));
+  }
   for (const b of document.querySelectorAll('#mathbar [data-list]')) {
     b.classList.toggle('on', rows.length > 0 && rows.every((d) => d.dataset.list === b.dataset.list));
   }
 }
 for (const b of document.querySelectorAll('#mathbar [data-mark]')) b.onclick = () => toggleMark(b.dataset.mark);
 for (const b of document.querySelectorAll('#mathbar [data-list]')) b.onclick = () => toggleList(b.dataset.list);
+for (const b of document.querySelectorAll('#mathbar [data-align]')) b.onclick = () => setAlign(b.dataset.align);
 document.addEventListener('selectionchange', () => { if (editing) updateMarkButtons(); });
 
 function focusEditor(selectAll) {
@@ -1088,6 +1197,7 @@ function startEdit(id, fresh, keepValue = false) {
   editing = { id, fresh };
   sel = id; render();
   const r = n.rect;
+  base = { font: n.font, size: n.font_size, k: view.k };
   if (!keepValue) writeEditor(meta(id).lines);
   editor.hidden = false;
   // What it starts from, to tell at the end whether anything was changed.
@@ -1104,8 +1214,9 @@ function startEdit(id, fresh, keepValue = false) {
 // keystrokes are lost during the round trip. `create` resolves to the state
 // that holds `new_id`.
 function startPendingEdit(create) {
-  const base = sel !== null && nodeById(sel) ? nodeById(sel).rect : { cx: 0, cy: 0, w: 0 };
-  const sx = view.x + (base.cx + (base.w / 2 + 90)) * view.k, sy = view.y + base.cy * view.k;
+  const from = sel !== null && nodeById(sel) ? nodeById(sel).rect : { cx: 0, cy: 0, w: 0 };
+  const sx = view.x + (from.cx + (from.w / 2 + 90)) * view.k, sy = view.y + from.cy * view.k;
+  base = { font: 'Open Sans', size: 20, k: view.k };
   writeEditor([]);
   editor.hidden = false;
   const mine = { id: null, fresh: true, pending: true };
@@ -1129,6 +1240,7 @@ function sizeEditor(sx, sy) {
   editor.style.top = sy - h / 2 + 'px';
 }
 function editorChanged() {
+  settleSizes();
   // Deleting everything can take the last line away: there is always one.
   if (!editor.querySelector(':scope > div')) {
     writeEditor(readEditor());
@@ -1158,6 +1270,7 @@ function closeEditor() {
   const cur = editing, lines = readEditor();
   editing = null; editor.hidden = true; editor.replaceChildren();
   $('mathbar').hidden = true; $('preview').hidden = true;
+  closeMenu(); nextSize = null;
   return { cur, lines };
 }
 
@@ -1197,7 +1310,7 @@ editor.addEventListener('keydown', (e) => {
   if (e.isComposing) return; // the key belongs to the input method
   const mark = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && MARK_KEYS[e.key.toLowerCase()];
   if (mark) { e.preventDefault(); toggleMark(mark); }
-  else if (e.key === 'Escape') { e.preventDefault(); cancelEdit(); }
+  else if (e.key === 'Escape') { e.preventDefault(); if (menuOpen) { closeMenu(); placeMathBar(); } else cancelEdit(); }
   else if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); document.execCommand('insertParagraph'); }
   else if (e.key === 'Enter') {
     e.preventDefault();

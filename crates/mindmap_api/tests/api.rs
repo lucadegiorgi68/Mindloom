@@ -651,3 +651,37 @@ fn background_is_set_cleared_and_checked() {
             .is_err());
     }
 }
+
+#[test]
+fn words_lines_and_whole_texts_take_fonts_sizes_and_alignment() {
+    let mut s = Session::new("Root");
+    let lines = json!([{ "align": "Left", "parts": [
+        { "text": "a" }, { "text": "b", "font": "Lora", "size": 40 }] }]);
+    let st = s
+        .invoke("set_text", &json!({ "id": 1, "lines": lines }))
+        .unwrap();
+    let line = &st["nodes"][0]["lines"][0];
+    assert_eq!(line["align"], "Left");
+    assert_eq!(line["parts"][1]["font"], "Lora");
+    assert_eq!(line["parts"][1]["size"], 40.0);
+    assert!(line["parts"][0].get("font").is_none());
+
+    let st = s
+        .invoke(
+            "set_format",
+            &json!({ "id": 1, "align": "Right", "font_size": 32, "font": "Caveat" }),
+        )
+        .unwrap();
+    let n = &st["nodes"][0];
+    assert_eq!(
+        (&n["font"], &n["font_size"]),
+        (&json!("Caveat"), &json!(32.0))
+    );
+    assert_eq!(n["lines"][0]["align"], "Right");
+    assert_eq!(n["lines"][0]["parts"][1]["size"], 42.0);
+    let st = s.invoke("undo", &json!({})).unwrap();
+    assert_eq!(st["nodes"][0]["lines"][0]["align"], "Left", "one step");
+    assert!(s
+        .invoke("set_format", &json!({ "id": 1, "align": "Diagonal" }))
+        .is_err());
+}

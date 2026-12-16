@@ -1,6 +1,6 @@
 # Mindloom: documento di passaggio
 
-Sta in `docs/HANDOFF.md`, insieme a `README.md` (il piano) e `docs/behaviour_spec.md` (la specifica). Aggiornato il 13 dicembre 2026.
+Sta in `docs/HANDOFF.md`, insieme a `README.md` (il piano) e `docs/behaviour_spec.md` (la specifica). Aggiornato il 16 dicembre 2026.
 
 ## Cos'è
 
@@ -37,12 +37,12 @@ Fatto:
 * Misura reale del testo con le larghezze dei font (`font_metrics.rs`, generato da `tools/font_metrics.html`).
 * Formule matematiche e reazioni chimiche: LaTeX tra `\(` e `\)` nel testo del nodo, resa con MathJax 3.2.2 e mhchem inclusi in locale, anteprima dal vivo con i pulsanti Formula e Reaction, SVG controllato in Rust e salvato nel file, export SVG, Markdown (`$...$`) e OPML. Le molecole strutturali sono fuori ambito.
 * Colore di sfondo del testo di un nodo: dalla barra formato, tinte tenui o colore libero, con opzione nessuno. Il testo diventa scuro o chiaro per restare leggibile.
-* Formattazione del testo: grassetto, corsivo, sottolineato e barrato anche su singole parole, elenchi puntati e numerati (un livello). Il testo resta semplice in `Node::text`; la formattazione sta accanto, in `spans` e `lists` (vedi `rich.rs`). L'editor è un elemento `contenteditable` con un `div` per riga.
+* Formattazione del testo: grassetto, corsivo, sottolineato e barrato anche su singole parole, elenchi puntati e numerati (un livello). Il testo resta semplice in `Node::text`; la formattazione sta accanto, in `spans` e `lists` (vedi `rich.rs`). Anche font e dimensione valgono sulle singole parole, e ogni riga ha il suo allineamento (`aligns`): sinistra, centro o destra. L'editor è un elemento `contenteditable` con un `div` per riga.
 
 Prossimo:
 
 * Stili di ramo oltre rastremato, punteggiato e dritto, più punti di controllo.
-* Allineamento, note, spunte attività, etichette sui rami.
+* Note, spunte attività, etichette sui rami.
 * Temi, cursore spessore ramo, ombre, sfondo, auto focus.
 
 Più avanti: export PNG e PDF, template, cartelle.
@@ -57,6 +57,6 @@ Non previsto per ora: task board, whiteboard, idee con AI, collaborazione.
 ## Come riprendere
 
 1. Apri la cartella del progetto con Claude. `CLAUDE.md` viene letto da solo e importa piano, specifica e questo file.
-2. Esegui `cargo test` e controlla che i 126 test passino, oppure guarda la CI su GitHub.
+2. Esegui `cargo test` e controlla che i 136 test passino, oppure guarda la CI su GitHub.
 3. Avvia il dev server e apri la UI nel browser.
 4. Parti dal primo punto di "Prossimo", gli stili di ramo e i punti di controllo.

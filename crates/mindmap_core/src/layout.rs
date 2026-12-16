@@ -1,6 +1,7 @@
 use crate::content::{self, Block};
 use crate::geom::Rect;
 use crate::model::{MindMap, Node, NodeId, Side, IMAGE_PAD_FRAMED, IMAGE_PAD_PLAIN};
+use crate::rich;
 use std::collections::BTreeMap;
 
 const H_GAP: f32 = 70.0;
@@ -68,6 +69,7 @@ pub fn label_rect(map: &MindMap, n: &Node, r: &Rect) -> Option<Rect> {
     }
     let block = content::block(map, n);
     let (w, h) = label_size(n, block.as_ref());
+    let w = label_space(map, n, w);
     let (top, bottom) = if block.is_some() {
         let top = block_top(map, n, r, h);
         (top, top + h)
@@ -85,19 +87,31 @@ pub fn label_rect(map: &MindMap, n: &Node, r: &Rect) -> Option<Rect> {
     Some(Rect {
         cx: r.cx,
         cy: (top + bottom) / 2.0,
-        w: w + BACKGROUND_PAD_X * 2.0,
+        // An aligned caption can be as wide as its picture: never wider than
+        // the node.
+        w: (w + BACKGROUND_PAD_X * 2.0).min(r.w),
         h: bottom - top,
     })
 }
 
-/// The label of a node with formulas, mixed styles or lists, placed inside the
-/// node's rectangle. Empty for a plain text label.
+/// The width in which the lines of a label are aligned: that of the label, or
+/// of the picture it is the caption of, if larger.
+fn label_space(map: &MindMap, n: &Node, width: f32) -> f32 {
+    match map.node_image_size(n.id) {
+        Some((iw, _)) if rich::is_aligned(n) => width.max(iw),
+        _ => width,
+    }
+}
+
+/// The label of a node with formulas, mixed styles, lists or aligned lines,
+/// placed inside the node's rectangle. Empty for a plain text label.
 pub fn place_runs(map: &MindMap, n: &Node, r: &Rect) -> Vec<content::Run> {
     let Some(block) = content::block(map, n) else {
         return vec![];
     };
     let top = block_top(map, n, r, block.height);
-    block.place(r.cx, top)
+    let space = label_space(map, n, block.width);
+    block.place(r.cx, top, space)
 }
 
 fn block_top(map: &MindMap, n: &Node, r: &Rect, height: f32) -> f32 {

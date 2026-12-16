@@ -2,7 +2,7 @@
 //! The text of the node, LaTeX included, is the only source of truth.
 use crate::fonts::text_width;
 use crate::model::{MindMap, Node};
-use crate::rich::{self, ListKind, Marks};
+use crate::rich::{self, Align, ListKind, Marks, Style};
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 
@@ -110,11 +110,18 @@ pub fn parse(text: &str) -> Vec<Vec<Segment>> {
 /// text it was written in (only its source can show it).
 pub struct Piece {
     pub segment: Segment,
-    pub marks: Marks,
+    pub style: Style,
+}
+
+/// A line of a label with its formatting, in text and formulas.
+pub struct PieceLine {
+    pub list: ListKind,
+    pub align: Align,
+    pub pieces: Vec<Piece>,
 }
 
 /// The lines of a node with their formatting, in text and formulas.
-pub fn pieces(n: &Node) -> Vec<(ListKind, Vec<Piece>)> {
+pub fn pieces(n: &Node) -> Vec<PieceLine> {
     rich::styled_lines(n)
         .iter()
         .map(|l| {
@@ -123,19 +130,23 @@ pub fn pieces(n: &Node) -> Vec<(ListKind, Vec<Piece>)> {
                 let first = l.text[..r.start].chars().count();
                 match segment {
                     Segment::Text(t) => {
-                        let marks = &l.marks[first..];
-                        out.extend(rich::parts(&t, marks).into_iter().map(|p| Piece {
+                        let styles = &l.styles[first..];
+                        out.extend(rich::parts(&t, styles).into_iter().map(|p| Piece {
                             segment: Segment::Text(p.text),
-                            marks: p.marks,
+                            style: p.style,
                         }));
                     }
                     formula => out.push(Piece {
                         segment: formula,
-                        marks: l.marks[first],
+                        style: l.styles[first].clone(),
                     }),
                 }
             }
-            (l.list, out)
+            PieceLine {
+                list: l.list,
+                align: l.align,
+                pieces: out,
+            }
         })
         .collect()
 }
@@ -156,8 +167,8 @@ pub fn formulas(text: &str) -> Vec<Formula> {
         .collect()
 }
 
-/// One piece of a label with formulas, mixed styles or lists, placed on the
-/// canvas.
+/// One piece of a label with formulas, mixed styles, lists or aligned lines,
+/// placed on the canvas.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Run {
@@ -167,6 +178,9 @@ pub enum Run {
         y: f32,
         text: String,
         marks: Marks,
+        /// Font name from the catalogue.
+        font: String,
+        size: f32,
     },
     /// A formula, by the key of its rendering, to draw scaled by `scale` with
     /// its origin (left end of the baseline) at (x, y).
@@ -197,6 +211,7 @@ struct Line {
     descent: f32,
     /// True for an item of a list.
     item: bool,
+    align: Align,
 }
 
 /// A label measured piece by piece and ready to be placed.
@@ -212,21 +227,25 @@ pub fn block(map: &MindMap, n: &Node) -> Option<Block> {
     if !rich::is_mixed(n) && formulas(&n.text).is_empty() {
         return None;
     }
-    let size = n.font_size;
     let content = pieces(n);
-    let signs = rich::list_signs(content.iter().map(|(kind, _)| *kind));
+    let signs = rich::list_signs(content.iter().map(|l| l.list));
     let mut lines: Vec<Line> = content
         .iter()
-        .map(|(kind, pieces)| {
+        .map(|l| {
+            // As tall as its tallest piece; an empty one as the node's text.
+            let tallest = l.pieces.iter().map(|p| p.style.size_in(n));
+            let tallest = tallest.reduce(f32::max).unwrap_or(n.font_size);
             let mut line = Line {
                 runs: vec![],
                 width: 0.0,
-                ascent: size * TEXT_ASCENT,
-                descent: size * TEXT_DESCENT,
-                item: *kind != ListKind::None,
+                ascent: tallest * TEXT_ASCENT,
+                descent: tallest * TEXT_DESCENT,
+                item: l.list != ListKind::None,
+                align: l.align,
             };
-            for p in pieces {
-                let marks = p.marks;
+            for p in &l.pieces {
+                let marks = p.style.marks;
+                let (font, size) = (p.style.font_in(n), p.style.size_in(n));
                 let source;
                 let text: &str = match &p.segment {
                     Segment::Text(t) => t,
@@ -258,14 +277,16 @@ pub fn block(map: &MindMap, n: &Node) -> Option<Block> {
                     text.trim_start()
                 };
                 let blank = &text[..text.len() - shown.len()];
-                let start = line.width + text_width(blank, &n.font, marks.bold, size);
-                line.width = start + text_width(shown, &n.font, marks.bold, size);
+                let start = line.width + text_width(blank, font, marks.bold, size);
+                line.width = start + text_width(shown, font, marks.bold, size);
                 if !shown.is_empty() {
                     line.runs.push(Run::Text {
                         x: start,
                         y: 0.0,
                         text: shown.to_string(),
                         marks,
+                        font: font.to_string(),
+                        size,
                     });
                 }
             }
@@ -273,16 +294,25 @@ pub fn block(map: &MindMap, n: &Node) -> Option<Block> {
         })
         .collect();
     // Items make room for the widest sign of the label, and the signs end
-    // where the text is about to start.
-    let sign_width = |s: &str| text_width(s, &n.font, n.bold, size);
-    let widest = signs
+    // where the text is about to start. A sign looks like the text after it.
+    let signs: Vec<_> = content
         .iter()
-        .flatten()
-        .map(|s| sign_width(s))
-        .fold(0.0, f32::max);
-    let gap = size * LIST_GAP;
+        .zip(signs)
+        .map(|(l, sign)| {
+            let sign = sign?;
+            let style = l.pieces.first().map(|p| p.style.clone());
+            let style = style.unwrap_or_default();
+            let (font, size) = (style.font_in(n), style.size_in(n));
+            let width = text_width(&sign, font, n.bold, size);
+            Some((sign, font, size, width))
+        })
+        .collect();
+    let widest = signs.iter().flatten().map(|s| s.3).fold(0.0, f32::max);
+    let gap = n.font_size * LIST_GAP;
     for (line, sign) in lines.iter_mut().zip(signs) {
-        let Some(sign) = sign else { continue };
+        let Some((sign, font, size, width)) = sign else {
+            continue;
+        };
         for run in &mut line.runs {
             run.shift(widest + gap, 0.0);
         }
@@ -290,7 +320,7 @@ pub fn block(map: &MindMap, n: &Node) -> Option<Block> {
         line.runs.insert(
             0,
             Run::Text {
-                x: widest - sign_width(&sign),
+                x: widest - width,
                 y: 0.0,
                 text: sign,
                 marks: Marks {
@@ -298,28 +328,39 @@ pub fn block(map: &MindMap, n: &Node) -> Option<Block> {
                     italic: n.italic,
                     ..Marks::default()
                 },
+                font: font.to_string(),
+                size,
             },
         );
     }
     Some(Block {
-        width: lines.iter().map(|l| l.width).fold(size, f32::max),
+        width: lines.iter().map(|l| l.width).fold(n.font_size, f32::max),
         height: lines.iter().map(|l| l.ascent + l.descent).sum(),
         lines,
     })
 }
 
 impl Block {
-    /// Places the runs from `top` down, each line centred on `cx`. Items that
-    /// follow each other share their left edge and are centred together.
-    pub fn place(self, cx: f32, top: f32) -> Vec<Run> {
+    /// Places the runs from `top` down, each line aligned in a space of the
+    /// given width centred on `cx`. Items that follow each other, aligned the
+    /// same way, share their left edge and move together.
+    pub fn place(self, cx: f32, top: f32, space: f32) -> Vec<Run> {
         let mut out = vec![];
         let mut y0 = top;
-        for group in self.lines.chunk_by(|a, b| a.item && b.item) {
+        for group in self
+            .lines
+            .chunk_by(|a, b| a.item && b.item && a.align == b.align)
+        {
             let width = group.iter().map(|l| l.width).fold(0.0, f32::max);
+            let left = match group[0].align {
+                Align::Left => cx - space / 2.0,
+                Align::Center => cx - width / 2.0,
+                Align::Right => cx + space / 2.0 - width,
+            };
             for line in group {
                 for run in &line.runs {
                     let mut run = run.clone();
-                    run.shift(cx - width / 2.0, y0 + line.ascent);
+                    run.shift(left, y0 + line.ascent);
                     out.push(run);
                 }
                 y0 += line.ascent + line.descent;

@@ -46,12 +46,21 @@ Nothing is ever copied from Ayoa.
   start again after any line that is not numbered. There is one level of list.
 * While editing, Enter in a list starts the next item, and on an empty item it
   ends the list. Elsewhere Enter keeps adding a sibling, Shift+Enter a new line.
+* Font and size can be chosen for the selected words while editing, or, with no
+  selection, for what is typed next. With the node only selected, the font
+  applies to the whole text, and a change of size changes every size by the same
+  amount, so larger words stay larger. Sizes go from 8 to 80.
+* A font or a size that covers the whole text becomes that of the node.
+* Each line can be aligned to the left, centre (the default) or right, within
+  the width of the text, or of the picture if the text is its caption. List
+  items that follow each other with the same alignment move as a block.
 * Keys: Ctrl or Cmd with B, I, U. Pasted text arrives without formatting.
-* Formulas are not affected by the formatting of the text around them.
+* Formulas take the size of the text they are written in, and nothing else of
+  its formatting.
 * Saving a text with its formatting is one undo step. Maps saved before open
   unchanged.
 * Export: everything in SVG; bold, italic, underline, strikethrough and lists in
-  Markdown; OPML keeps the plain text only.
+  Markdown, without fonts, sizes and alignment; OPML keeps the plain text only.
 
 ## Images (implemented)
 * A picture can be a node of the tree: it hangs on a branch like any node, can
@@ -111,8 +120,9 @@ duplicate, delete.
 | Formulas and chemical reactions: inline or alone, live preview, save, all exports | done |
 | Text background colour | done |
 | Bold, italic, underline, strikethrough on single words, bulleted and numbered lists | done |
+| Font and size on single words, alignment of single lines | done |
 | Branch styles beyond tapered, dotted, straight; control points | next |
-| Alignment, notes, task check marks, branch labels | next |
+| Notes, task check marks, branch labels | next |
 | Themes, branch thickness slider, shadows, background, auto focus | next |
 | PNG and PDF export, templates, folders | later |
 | Task board, whiteboard, AI ideas, collaboration | not planned for now |

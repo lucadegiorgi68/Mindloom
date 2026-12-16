@@ -66,6 +66,11 @@
   <button id="f-strike" title="Strikethrough"><s>S</s></button>
   <button id="f-bullet" class="ico" title="Bulleted list"><svg viewBox="0 0 20 16"><path d="M8 3 H18 M8 8 H18 M8 13 H18"/><path class="dots" d="M3 3 H3 M3 8 H3 M3 13 H3"/></svg></button>
   <button id="f-number" class="ico" title="Numbered list"><svg viewBox="0 0 20 16"><path d="M9 3 H18 M9 13 H18"/><text x="1" y="6">1</text><text x="1" y="16">2</text></svg></button>
+  <div id="f-align" title="Alignment of every line">
+    <button data-align="Left" class="ico" title="Align the lines to the left"><svg viewBox="0 0 20 16"><path d="M2 3 H18 M2 8 H12 M2 13 H15"/></svg></button>
+    <button data-align="Center" class="ico" title="Centre the lines"><svg viewBox="0 0 20 16"><path d="M2 3 H18 M5 8 H15 M3.5 13 H16.5"/></svg></button>
+    <button data-align="Right" class="ico" title="Align the lines to the right"><svg viewBox="0 0 20 16"><path d="M2 3 H18 M8 8 H18 M5 13 H18"/></svg></button>
+  </div>
   <button id="f-background" title="Colour behind the text">Background</button>
   <button id="f-smaller" title="Smaller text">A-</button>
   <button id="f-bigger" title="Larger text">A+</button>
@@ -112,6 +117,14 @@
 
 <div id="editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Text of the node" hidden spellcheck="false"></div>
 <div id="mathbar" hidden>
+  <div class="mb-row">
+    <button id="m-font" class="drop" title="Font of the selected words"></button>
+    <button id="m-size" class="drop" title="Size of the selected words"></button>
+    <button data-align="Left" class="ico" title="Align the lines to the left"><svg viewBox="0 0 20 16"><path d="M2 3 H18 M2 8 H12 M2 13 H15"/></svg></button>
+    <button data-align="Center" class="ico" title="Centre the lines"><svg viewBox="0 0 20 16"><path d="M2 3 H18 M5 8 H15 M3.5 13 H16.5"/></svg></button>
+    <button data-align="Right" class="ico" title="Align the lines to the right"><svg viewBox="0 0 20 16"><path d="M2 3 H18 M8 8 H18 M5 13 H18"/></svg></button>
+  </div>
+  <div id="m-menu" hidden></div>
   <div class="mb-row">
     <button data-mark="bold" title="Bold (Ctrl+B)"><b>B</b></button>
     <button data-mark="italic" title="Italic (Ctrl+I)"><i>I</i></button>
