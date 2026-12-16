@@ -38,9 +38,11 @@ Fatto:
 * Formule matematiche e reazioni chimiche: LaTeX tra `\(` e `\)` nel testo del nodo, resa con MathJax 3.2.2 e mhchem inclusi in locale, anteprima dal vivo con i pulsanti Formula e Reaction, SVG controllato in Rust e salvato nel file, export SVG, Markdown (`$...$`) e OPML. Le molecole strutturali sono fuori ambito.
 * Colore di sfondo del testo di un nodo: dalla barra formato, tinte tenui o colore libero, con opzione nessuno. Il testo diventa scuro o chiaro per restare leggibile.
 * Formattazione del testo: grassetto, corsivo, sottolineato e barrato anche su singole parole, elenchi puntati e numerati (un livello). Il testo resta semplice in `Node::text`; la formattazione sta accanto, in `spans` e `lists` (vedi `rich.rs`). Anche font e dimensione valgono sulle singole parole, e ogni riga ha il suo allineamento (`aligns`): sinistra, centro o destra. L'editor è un elemento `contenteditable` con un `div` per riga.
+* Modifiche non salvate: segno accanto al titolo e domanda (salva, non salvare, annulla) prima di Nuovo, Apri e Importa OPML. Ogni stato della mappa ha un numero di revisione in `history.rs`; `save_json` lo restituisce e `mark_saved` lo registra solo a scrittura avvenuta.
 
 Prossimo:
 
+* Sicurezza dei file, parti restanti (vedi "File safety" nella specifica): file corrente, "Salva con nome", scrittura sicura e domanda alla chiusura della finestra; poi copia di recupero e file recenti.
 * Stili di ramo oltre rastremato, punteggiato e dritto, più punti di controllo.
 * Note, spunte attività, etichette sui rami.
 * Temi, cursore spessore ramo, ombre, sfondo, auto focus.
@@ -57,6 +59,6 @@ Non previsto per ora: task board, whiteboard, idee con AI, collaborazione.
 ## Come riprendere
 
 1. Apri la cartella del progetto con Claude. `CLAUDE.md` viene letto da solo e importa piano, specifica e questo file.
-2. Esegui `cargo test` e controlla che i 136 test passino, oppure guarda la CI su GitHub.
+2. Esegui `cargo test` e controlla che i 140 test passino, oppure guarda la CI su GitHub.
 3. Avvia il dev server e apri la UI nel browser.
-4. Parti dal primo punto di "Prossimo", gli stili di ramo e i punti di controllo.
+4. Parti dal primo punto di "Prossimo", la sicurezza dei file.

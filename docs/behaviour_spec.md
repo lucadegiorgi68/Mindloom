@@ -95,6 +95,71 @@ drawings are out of scope.
   anything else is dropped and rendered again.
 * Export: vector graphics in SVG, LaTeX source in Markdown and OPML.
 
+## File safety (approved 16 Dec 2026, partly implemented)
+Done so far: "Unsaved changes", and "Before losing a map" except closing the
+desktop window. Until the rest is done, Save always asks where to save.
+
+Goal: no action and no crash makes the user lose more than a few seconds of work
+without having been asked.
+
+Current file
+* The app remembers which file the map came from. Save writes to that file
+  without asking. A map that has no file yet asks where to save it.
+* "Save as" (Ctrl or Cmd with Shift and S) always asks, and the chosen file
+  becomes the current one. Exports never change the current file.
+* A new map and an imported OPML outline have no file. An imported outline
+  counts as unsaved from the start.
+* The window title shows the file name, or "Untitled", with a mark in front
+  when there are unsaved changes. A short message confirms each save.
+
+Unsaved changes
+* A map has unsaved changes when it differs from its last saved or opened state.
+  Undoing back to that state makes it saved again, redoing makes it unsaved.
+* Zoom, pan, selection and the typesetting of formulas are not changes. Anything
+  that can be undone is, dark mode and folding included.
+* Text still being typed counts: saving, or any of the actions below, first
+  confirms it in the map.
+
+Before losing a map
+* New, Open, Import OPML and closing the window ask first if there are unsaved
+  changes: Save, Don't save, Cancel. Enter means Save, Esc means Cancel.
+* With Save, the action goes on only if the save succeeded. Cancelling the file
+  dialog, or an error, cancels the action and leaves the map as it was.
+* For Open and Import the question comes before choosing the file. A file that
+  cannot be read leaves the current map untouched.
+
+Safe writing
+* A save never leaves a half written file: the new content is written completely
+  next to the old one, then takes its place. If it fails, the old file is intact,
+  the map stays unsaved and the error is shown.
+* If the file was changed by something else since it was opened or last saved,
+  Save asks: Overwrite, Save as, Cancel.
+
+Recovery after a crash
+* While there are unsaved changes, a recovery copy is kept in the app's own data
+  folder, at most 5 seconds behind. The user's file is never written without an
+  explicit save.
+* The copy is removed after a save, or when the user chooses Don't save.
+* If a copy is found at start, the app shows its name and time and offers
+  Recover or Discard. A recovered map is unsaved and keeps its original file.
+  Closing the question without choosing keeps the copy for the next start.
+* Two windows of the app running together never touch each other's copy.
+* A failure to write the copy shows one message and does not stop the work.
+
+Recent files
+* Next to Open, a list of the last 10 files opened or saved, newest first, with
+  a command to clear it. A file that no longer exists is reported and leaves the
+  list. The list stays on this computer.
+
+In the browser (dev server)
+* Only the unsaved changes mark, the questions for New, Open and Import, and the
+  browser's own warning on leaving the page apply. Saving is a download.
+
+Out of scope: version history, cloud copies, several maps open in one window,
+opening a map by double clicking its file.
+
+The `.mindloom` format does not change.
+
 ## Display options
 View (mind map, task board, whiteboard), dyslexia mode, large controls, map
 theme, auto layout, control points, auto focus (off, on, on plus), branch
@@ -121,6 +186,8 @@ duplicate, delete.
 | Text background colour | done |
 | Bold, italic, underline, strikethrough on single words, bulleted and numbered lists | done |
 | Font and size on single words, alignment of single lines | done |
+| File safety: unsaved changes mark, question before New, Open and Import | done |
+| File safety: current file, question on closing the window, safe writing, recovery, recent files | next |
 | Branch styles beyond tapered, dotted, straight; control points | next |
 | Notes, task check marks, branch labels | next |
 | Themes, branch thickness slider, shadows, background, auto focus | next |

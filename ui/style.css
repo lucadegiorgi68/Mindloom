@@ -128,12 +128,15 @@ body.dark .ih { fill: #1c1f26; }
 
 #pastechoice { position: fixed; top: 38%; left: 50%; transform: translate(-50%, -50%); z-index: 10; padding: 14px 16px;
   background: var(--bar); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); text-align: center; }
-#pastechoice .pc-title { font-size: 14px; font-weight: 600; margin-bottom: 10px; }
-#pastechoice .pc-row { display: flex; gap: 6px; justify-content: center; }
-#pastechoice .pc-row button { border: 1px solid var(--line); padding: 7px 14px; }
-#pastechoice .pc-row button:focus-visible { outline: 2px solid var(--accent); }
-#pastechoice #pc-node { background: rgba(26, 140, 255, 0.15); color: var(--accent); }
-#pastechoice .pc-hint { margin-top: 8px; font-size: 11px; color: var(--muted); }
+#unsaved { padding: 14px 16px; background: var(--bar); color: var(--fg); border: 1px solid var(--line);
+  border-radius: 14px; box-shadow: var(--shadow); text-align: center; }
+#unsaved::backdrop { background: rgba(0, 0, 0, 0.25); }
+.pc-title { font-size: 14px; font-weight: 600; margin-bottom: 10px; }
+.pc-row { display: flex; gap: 6px; justify-content: center; }
+.pc-row button { border: 1px solid var(--line); padding: 7px 14px; }
+.pc-row button:focus-visible { outline: 2px solid var(--accent); }
+#pc-node, #u-save { background: rgba(26, 140, 255, 0.15); color: var(--accent); }
+.pc-hint { margin-top: 8px; font-size: 11px; color: var(--muted); }
 #world .formula { color: var(--fg); pointer-events: none; }
 #world .formula text { fill: inherit; }
 #mathbar { position: fixed; z-index: 8; transform: translateX(-50%); padding: 4px; background: var(--bar);

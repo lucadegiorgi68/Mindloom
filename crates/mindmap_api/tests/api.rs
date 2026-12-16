@@ -685,3 +685,84 @@ fn words_lines_and_whole_texts_take_fonts_sizes_and_alignment() {
         .invoke("set_format", &json!({ "id": 1, "align": "Diagonal" }))
         .is_err());
 }
+
+fn modified(s: &mut Session) -> bool {
+    s.invoke("state", &json!({})).unwrap()["modified"] == true
+}
+
+fn save(s: &mut Session) -> String {
+    let r = s.invoke("save_json", &json!({})).unwrap();
+    s.invoke("mark_saved", &json!({"revision": r["revision"]}))
+        .unwrap();
+    r["data"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn unsaved_changes_follow_edits_undo_and_redo() {
+    let mut s = Session::new("Root");
+    assert!(!modified(&mut s));
+    s.invoke("add_child", &json!({"parent": 1, "text": "A"}))
+        .unwrap();
+    assert!(modified(&mut s));
+    s.invoke("undo", &json!({})).unwrap();
+    assert!(!modified(&mut s));
+    s.invoke("redo", &json!({})).unwrap();
+    assert!(modified(&mut s));
+
+    save(&mut s);
+    assert!(!modified(&mut s));
+    s.invoke("undo", &json!({})).unwrap();
+    assert!(modified(&mut s));
+    // A different edit from the same point is not the saved state.
+    s.invoke("add_child", &json!({"parent": 1, "text": "B"}))
+        .unwrap();
+    assert!(modified(&mut s));
+}
+
+#[test]
+fn a_map_is_saved_only_once_its_data_was_written() {
+    let mut s = Session::new("Root");
+    s.invoke("add_child", &json!({"parent": 1, "text": "A"}))
+        .unwrap();
+    let r = s.invoke("save_json", &json!({})).unwrap();
+    assert!(modified(&mut s));
+    // An edit made while the file was being written is still to save.
+    s.invoke("add_child", &json!({"parent": 1, "text": "B"}))
+        .unwrap();
+    s.invoke("mark_saved", &json!({"revision": r["revision"]}))
+        .unwrap();
+    assert!(modified(&mut s));
+    s.invoke("undo", &json!({})).unwrap();
+    assert!(!modified(&mut s));
+}
+
+#[test]
+fn opened_and_new_maps_are_saved_imported_ones_are_not() {
+    let mut s = Session::new("Root");
+    s.invoke("add_child", &json!({"parent": 1, "text": "A"}))
+        .unwrap();
+    let data = save(&mut s);
+    let opml = s.invoke("export", &json!({"format": "opml"})).unwrap();
+
+    s.invoke("import_opml", &json!({"xml": opml["data"]}))
+        .unwrap();
+    assert!(modified(&mut s));
+    // A file that cannot be read changes nothing.
+    assert!(s.invoke("load_json", &json!({"json": "{"})).is_err());
+    assert!(modified(&mut s));
+    s.invoke("load_json", &json!({"json": data})).unwrap();
+    assert!(!modified(&mut s));
+
+    s.invoke("set_dark", &json!({"on": true})).unwrap();
+    assert!(modified(&mut s));
+    s.invoke("new", &json!({})).unwrap();
+    assert!(!modified(&mut s));
+}
+
+#[test]
+fn storing_formulas_is_not_an_unsaved_change() {
+    let mut s = Session::new("Root");
+    s.invoke("store_formulas", &json!({"formulas": []}))
+        .unwrap();
+    assert!(!modified(&mut s));
+}

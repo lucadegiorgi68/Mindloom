@@ -53,6 +53,14 @@ Everything is saved in the `.mindloom` file and drawn in the SVG export.
 Markdown gets the marks and the lists but not fonts, sizes or alignment; OPML
 gets the plain text.
 
+## Unsaved changes
+
+A dot before the title tells that the map has changes not saved yet; undoing
+back to the saved state clears it. New, Open and Import OPML then ask whether to
+save first, and a browser warns before leaving the page. The desktop window does
+not ask on closing yet. Ctrl or Cmd with S, O and N work while editing too, and
+the text being typed is included in the save.
+
 ## Formulas
 
 While editing a label, the Formula button writes `\( \)` and the Reaction button
@@ -80,7 +88,7 @@ system font; outside the formula they use the font of the node.
 ## Develop
 
 ```
-cargo test                                              # 136 tests
+cargo test                                              # 140 tests
 cargo run -p mindmap_api --example dev_server           # UI at http://127.0.0.1:5173
 cargo run -p mindmap_io --example sample -- out.svg     # render a sample map
 ```

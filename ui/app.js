@@ -80,7 +80,9 @@ function render() {
   $('b-dark').classList.toggle('on', S.scene.dark_mode);
   $('b-undo').disabled = !S.can_undo;
   $('b-redo').disabled = !S.can_redo;
-  $('title').textContent = S.title;
+  $('title').textContent = (S.modified ? '\u25cf ' : '') + S.title;
+  $('title').title = S.modified ? 'There are unsaved changes' : '';
+  document.title = (S.modified ? '\u25cf ' : '') + 'Mindloom';
   setupFonts(S.fonts);
   if (sel !== null && !nodeById(sel)) sel = null;
   if (selLink !== null && !S.scene.links.some((l) => l.id === selLink)) selLink = null;
@@ -393,7 +395,7 @@ $('pc-node').onclick = () => closePaste('node');
 $('pc-free').onclick = () => closePaste('free');
 $('pc-cancel').onclick = () => closePaste(null);
 addEventListener('paste', (e) => {
-  if (editing) return;
+  if (editing || leaving) return;
   const item = [...(e.clipboardData?.items || [])].find((i) => i.kind === 'file' && i.type.startsWith('image/'));
   const f = item && item.getAsFile();
   if (!f) return;
@@ -408,6 +410,7 @@ addEventListener('drop', (e) => {
   const f = [...(e.dataTransfer?.files || [])].find((x) => x.type.startsWith('image/'));
   if (!f) return;
   e.preventDefault();
+  if (leaving) return;
   const w = toWorld(e.clientX, e.clientY), t = nodeAt(w, null);
   if (t) addImage(f, 'node', { parent: t.id });
   else addImage(f, 'free', { x: w.x, y: w.y });
@@ -1285,9 +1288,20 @@ async function finishEdit({ cur, lines }) {
   } else render();
   return id;
 }
-const commitEdit = () => finishEdit(closeEditor());
+// The end of the last edit, for what must wait until the text is in the map.
+let finishing = Promise.resolve();
+function commitEdit() {
+  const done = finishEdit(closeEditor());
+  finishing = done.catch(() => {});
+  return done;
+}
 
-async function cancelEdit() {
+function cancelEdit() {
+  const done = dropEdit();
+  finishing = done.catch(() => {});
+  return done;
+}
+async function dropEdit() {
   const { cur } = closeEditor();
   if (!cur) return;
   const id = cur.ready ? await cur.ready : cur.id;
@@ -1310,6 +1324,7 @@ editor.addEventListener('keydown', (e) => {
   if (e.isComposing) return; // the key belongs to the input method
   const mark = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && MARK_KEYS[e.key.toLowerCase()];
   if (mark) { e.preventDefault(); toggleMark(mark); }
+  else if (fileKey(e)) return;
   else if (e.key === 'Escape') { e.preventDefault(); if (menuOpen) { closeMenu(); placeMathBar(); } else cancelEdit(); }
   else if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); document.execCommand('insertParagraph'); }
   else if (e.key === 'Enter') {
@@ -1363,13 +1378,16 @@ function download(name, data, type) {
 }
 const safeName = () => (S.title || 'mindmap').replace(/[^\w ]+/g, '').trim().replace(/\s+/g, '_') || 'mindmap';
 
+// Resolves to false if the user chose no file.
 async function saveFile(name, data, filters, mime) {
   if (tauri) {
     const path = await tauri.dialog.save({ defaultPath: name, filters });
-    if (path) await tauri.core.invoke('write_file', { path, contents: data });
+    if (!path) return false;
+    await tauri.core.invoke('write_file', { path, contents: data });
   } else {
     download(name, data, mime);
   }
+  return true;
 }
 async function pickFile(filters, accept) {
   if (tauri) {
@@ -1384,18 +1402,104 @@ async function pickFile(filters, accept) {
   });
 }
 
+// Puts the text being typed in the map and waits for every command under way.
+async function settle() {
+  if (editing) commitEdit();
+  let seen;
+  do {
+    seen = queue;
+    await finishing;
+    await seen;
+  } while (seen !== queue);
+}
+
+// Resolves to true only if the map was really written.
 async function doSave() {
-  const r = await call('save_json');
-  await saveFile(safeName() + '.mindloom', r.data, [{ name: 'Mindloom map', extensions: ['mindloom'] }], 'application/json');
+  try {
+    await settle();
+    const r = await call('save_json');
+    const name = safeName() + '.mindloom';
+    if (!await saveFile(name, r.data, [{ name: 'Mindloom map', extensions: ['mindloom'] }], 'application/json')) return false;
+    if (!await act('mark_saved', { revision: r.revision })) return false;
+    toast('Map saved', true);
+    return true;
+  } catch (e) {
+    toast(String(e.message || e));
+    return false;
+  }
+}
+
+// Asks what to do with unsaved changes: 'save', 'discard' or 'cancel'.
+function askUnsaved() {
+  const box = $('unsaved');
+  return new Promise((resolve) => {
+    // The buttons answer by themselves: the close event waits for the next
+    // frame, which a window in the background may not draw.
+    const answer = (what) => () => { resolve(what); box.close(); };
+    $('u-save').onclick = answer('save');
+    $('u-discard').onclick = answer('discard');
+    $('u-cancel').onclick = answer('cancel');
+    box.oncancel = () => resolve('cancel'); // Esc
+    box.onclose = () => resolve('cancel'); // closed in any other way
+    box.showModal();
+    $('u-save').focus();
+  });
+}
+
+// To be called before the map is replaced. Resolves to true if that may go on:
+// nothing to lose, saved, or given up by choice.
+let leaving = false;
+async function mayLeave() {
+  if (leaving) return false; // already asking
+  leaving = true;
+  try {
+    await settle();
+    if (!S.modified) return true;
+    const answer = await askUnsaved();
+    return answer === 'discard' || (answer === 'save' && await doSave());
+  } finally {
+    leaving = false;
+  }
+}
+
+async function replaceMap(cmd, args) {
+  const st = await act(cmd, args);
+  if (!st) return false; // unreadable file: the current map stays
+  sel = null; selLink = null; selFree = null;
+  render(); fit();
+  return true;
+}
+async function doNew() {
+  if (await mayLeave() && await replaceMap('new', { title: 'Central idea' })) startEdit(S.root, false);
 }
 async function doOpen() {
+  if (!await mayLeave()) return;
   const json = await pickFile([{ name: 'Mindloom map', extensions: ['mindloom'] }], '.mindloom,.json');
-  if (json) { sel = null; await act('load_json', { json }); fit(); }
+  if (json !== null) await replaceMap('load_json', { json });
 }
 async function doImport() {
+  if (!await mayLeave()) return;
   const xml = await pickFile([{ name: 'OPML', extensions: ['opml', 'xml'] }], '.opml,.xml');
-  if (xml) { sel = null; await act('import_opml', { xml }); fit(); }
+  if (xml !== null) await replaceMap('import_opml', { xml });
 }
+const reported = (p) => p.catch((e) => toast(String(e.message || e)));
+
+// The file keys, which work while editing too. Returns true if it was one.
+function fileKey(e) {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return false;
+  const run = { s: doSave, o: doOpen, n: doNew }[e.key.toLowerCase()];
+  if (!run) return false;
+  e.preventDefault();
+  if (!e.repeat) reported(run());
+  return true;
+}
+
+// In a browser, leaving the page loses the map: let it ask.
+if (!tauri) addEventListener('beforeunload', (e) => {
+  const typed = editing && JSON.stringify(readEditor()) !== editing.before;
+  if (S?.modified || typed) { e.preventDefault(); e.returnValue = true; }
+});
+
 async function doExport(format) {
   const r = await call('export', { format });
   const info = {
@@ -1407,10 +1511,10 @@ async function doExport(format) {
 }
 
 // ---------- Toolbar and keys ----------
-$('b-new').onclick = async () => { sel = null; await act('new', { title: 'Central idea' }); fit(); startEdit(S.root, false); };
-$('b-open').onclick = doOpen;
-$('b-save').onclick = () => doSave().catch((e) => toast(String(e)));
-$('b-import').onclick = doImport;
+$('b-new').onclick = () => reported(doNew());
+$('b-open').onclick = () => reported(doOpen());
+$('b-save').onclick = doSave;
+$('b-import').onclick = () => reported(doImport());
 $('b-undo').onclick = () => act('undo');
 $('b-redo').onclick = () => act('redo');
 $('b-child').onclick = () => addChild(sel ?? S.root);
@@ -1428,6 +1532,7 @@ $('b-dark').onclick = () => act('set_dark', { on: !S.scene.dark_mode });
 $('b-export').onchange = (e) => { const f = e.target.value; e.target.value = ''; if (f) doExport(f).catch((x) => toast(String(x))); };
 
 addEventListener('keydown', (e) => {
+  if (leaving) return; // the question about unsaved changes has the keys
   if (pendingPaste) {
     const k = e.key.toLowerCase();
     if (k === 'n') closePaste('node');
@@ -1439,11 +1544,9 @@ addEventListener('keydown', (e) => {
   }
   if (editing) return;
   const mod = e.ctrlKey || e.metaKey;
+  if (fileKey(e)) return;
   if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); act(e.shiftKey ? 'redo' : 'undo'); }
   else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); act('redo'); }
-  else if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); doSave(); }
-  else if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); doOpen(); }
-  else if (mod && e.key.toLowerCase() === 'n') { e.preventDefault(); $('b-new').click(); }
   else if (mod && !e.altKey && !e.shiftKey && sel !== null && 'biu'.includes(e.key.toLowerCase())) {
     e.preventDefault();
     $({ b: 'f-bold', i: 'f-italic', u: 'f-underline' }[e.key.toLowerCase()]).click();

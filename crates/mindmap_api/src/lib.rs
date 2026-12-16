@@ -80,6 +80,7 @@ impl Session {
             "scene": build_scene(&self.doc.map),
             "can_undo": self.doc.can_undo(),
             "can_redo": self.doc.can_redo(),
+            "modified": self.doc.is_modified(),
             "root": self.doc.map.root,
             "roots": self.doc.map.roots(),
             "missing_formulas": self.doc.map.missing_formulas().iter()
@@ -514,9 +515,17 @@ impl Session {
             }
             "import_opml" => {
                 let map = mindmap_io::from_opml(text(a, "xml")?)?;
-                self.doc = Document::new(map);
+                self.doc = Document::new_unsaved(map);
             }
-            "save_json" => return Ok(json!({ "data": mindmap_io::to_json(&self.doc.map) })),
+            "save_json" => {
+                // Nothing is saved until the caller has written the data, and
+                // says so with `mark_saved` and this revision.
+                return Ok(json!({
+                    "data": mindmap_io::to_json(&self.doc.map),
+                    "revision": self.doc.revision(),
+                }));
+            }
+            "mark_saved" => self.doc.mark_saved(id(a, "revision")?),
             "export" => {
                 let data = match text(a, "format")? {
                     "svg" => mindmap_io::to_svg(&self.doc.map),

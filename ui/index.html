@@ -115,6 +115,16 @@
   <div class="pc-hint">N node &nbsp; F free image &nbsp; Esc cancel</div>
 </div>
 
+<dialog id="unsaved" aria-labelledby="u-title">
+  <div id="u-title" class="pc-title">Save the changes to this map?</div>
+  <div class="pc-row">
+    <button id="u-save" title="Save, then go on (Enter)">Save</button>
+    <button id="u-discard" title="Lose the changes and go on">Don't save</button>
+    <button id="u-cancel" title="Go back to the map (Esc)">Cancel</button>
+  </div>
+  <div class="pc-hint">Without saving, the latest changes are lost.</div>
+</dialog>
+
 <div id="editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Text of the node" hidden spellcheck="false"></div>
 <div id="mathbar" hidden>
   <div class="mb-row">
