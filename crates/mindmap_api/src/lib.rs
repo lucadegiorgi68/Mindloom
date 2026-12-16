@@ -1,6 +1,7 @@
 //! Command layer shared by the desktop shell and the dev server.
 //! Every UI action is a named command with JSON arguments, so the shell
 //! stays a thin wrapper and all behaviour is testable here.
+use mindmap_core::content::{self, Formula, Segment};
 use mindmap_core::{build_scene, Document, LinkArrow, LinkStyle, MindMap, Shape};
 use serde_json::{json, Value};
 
@@ -37,6 +38,35 @@ fn num(args: &Value, key: &str) -> Option<f32> {
     args.get(key).and_then(Value::as_f64).map(|v| v as f32)
 }
 
+/// Renderings sent along with a command: `[{ tex, display, svg }]`.
+fn renderings(args: &Value) -> Vec<(Formula, &str)> {
+    let Some(list) = args.get("formulas").and_then(Value::as_array) else {
+        return vec![];
+    };
+    list.iter()
+        .filter_map(|f| {
+            let formula = Formula {
+                tex: f.get("tex")?.as_str()?.to_string(),
+                display: f.get("display")?.as_bool()?,
+            };
+            Some((formula, f.get("svg")?.as_str()?))
+        })
+        .collect()
+}
+
+/// Keeps the renderings the labels are waiting for. One that is not a plain
+/// drawing is refused, and its formula simply stays in the missing list.
+fn store_renderings(map: &mut MindMap, list: &[(Formula, &str)]) {
+    let missing = map.missing_formulas();
+    for (formula, svg) in list.iter().filter(|(f, _)| missing.contains(f)) {
+        map.add_formula(formula, svg);
+    }
+}
+
+fn formula_json(f: &Formula) -> Value {
+    json!({ "key": f.key(), "tex": f.tex, "display": f.display })
+}
+
 impl Session {
     pub fn new(title: &str) -> Self {
         Self {
@@ -51,6 +81,8 @@ impl Session {
             "can_redo": self.doc.can_redo(),
             "root": self.doc.map.root,
             "roots": self.doc.map.roots(),
+            "missing_formulas": self.doc.map.missing_formulas().iter()
+                .map(formula_json).collect::<Vec<_>>(),
             "title": self.doc.map.nodes[&self.doc.map.root].text,
             "nodes": self.doc.map.nodes.values().map(|n| json!({
                 "id": n.id, "bold": n.bold, "italic": n.italic,
@@ -101,9 +133,45 @@ impl Session {
             }
             "set_text" => {
                 let (i, t) = (id(a, "id")?, text(a, "text")?.to_string());
+                // Text and renderings go in together: one step of undo.
+                let list = renderings(a);
                 self.doc
-                    .edit(|m| m.set_text(i, &t).then_some(()))
+                    .edit(|m| m.set_text(i, &t).then(|| store_renderings(m, &list)))
                     .ok_or("no such node")?;
+            }
+            "parse_text" => {
+                // How a label splits in lines of text and formulas, for the
+                // preview. Changes nothing.
+                let lines: Vec<Vec<Value>> = content::parse(text(a, "text")?)
+                    .iter()
+                    .map(|line| {
+                        line.iter()
+                            .map(|s| match s {
+                                Segment::Text(t) => json!({ "text": t }),
+                                Segment::Formula(f) => formula_json(f),
+                            })
+                            .collect()
+                    })
+                    .collect();
+                return Ok(json!({ "lines": lines }));
+            }
+            "store_formulas" => {
+                // Renderings are a cache, not an edit by the user: no undo
+                // step, and whatever could be redone still can.
+                store_renderings(&mut self.doc.map, &renderings(a));
+            }
+            "get_formulas" => {
+                let keys = a.get("keys").and_then(Value::as_array);
+                let found: serde_json::Map<String, Value> = keys
+                    .ok_or("missing 'keys'")?
+                    .iter()
+                    .filter_map(|k| {
+                        let key = k.as_str()?;
+                        let f = self.doc.map.formulas.get(key)?;
+                        Some((key.to_string(), json!(&*f.body)))
+                    })
+                    .collect();
+                return Ok(json!({ "formulas": found }));
             }
             "delete" => {
                 let i = id(a, "id")?;

@@ -486,3 +486,86 @@ fn picture_fingerprint_changes_when_an_id_is_reused_after_undo() {
         "but the fingerprint tells them apart"
     );
 }
+
+// ---------- Formulas ----------
+
+const DRAWING: &str = "<svg viewBox=\"0 -700 1500 900\"><path d=\"M1 2Z\"/></svg>";
+
+#[test]
+fn text_and_formulas_are_one_undo_step() {
+    let mut s = Session::new("Root");
+    let st = s
+        .invoke(
+            "set_text",
+            &json!({"id": 1, "text": r"Area \(\pi r^2\)",
+                "formulas": [{"tex": r"\pi r^2", "display": false, "svg": DRAWING}]}),
+        )
+        .unwrap();
+    assert_eq!(st["missing_formulas"], json!([]));
+    assert_eq!(st["scene"]["nodes"][0]["runs"][1]["kind"], "formula");
+    let key = st["scene"]["nodes"][0]["runs"][1]["key"].clone();
+    let got = s.invoke("get_formulas", &json!({"keys": [key, "i:unknown"]})).unwrap();
+    let got = got["formulas"].as_object().unwrap();
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[key.as_str().unwrap()], "<path d=\"M1 2Z\"/>");
+    let st = s.invoke("undo", &json!({})).unwrap();
+    assert_eq!(st["title"], "Root");
+    assert_eq!(st["can_undo"], false);
+    let st = s.invoke("redo", &json!({})).unwrap();
+    assert_eq!(st["missing_formulas"], json!([]), "the rendering comes back too");
+}
+
+#[test]
+fn storing_missing_formulas_is_not_an_edit() {
+    let mut s = Session::new("Root");
+    s.invoke("set_text", &json!({"id": 1, "text": r"\(x\)"})).unwrap();
+    s.invoke("add_child", &json!({"parent": 1, "text": "A"})).unwrap();
+    let st = s.invoke("undo", &json!({})).unwrap();
+    assert_eq!(
+        st["missing_formulas"],
+        json!([{"key": "d:x", "tex": "x", "display": true}])
+    );
+    let st = s
+        .invoke(
+            "store_formulas",
+            &json!({"formulas": [
+                {"tex": "x", "display": true, "svg": DRAWING},
+                {"tex": "not in the map", "display": true, "svg": DRAWING}]}),
+        )
+        .unwrap();
+    assert_eq!(st["missing_formulas"], json!([]));
+    assert_eq!(st["can_redo"], true);
+    assert_eq!(s.doc.map.formulas.len(), 1);
+    let st = s.invoke("undo", &json!({})).unwrap();
+    assert_eq!((&st["title"], &st["can_undo"]), (&json!("Root"), &json!(false)));
+}
+
+#[test]
+fn hostile_renderings_are_refused_but_the_text_is_kept() {
+    let mut s = Session::new("Root");
+    let st = s
+        .invoke(
+            "set_text",
+            &json!({"id": 1, "text": r"\(x\)", "formulas": [{"tex": "x", "display": true,
+                "svg": "<svg viewBox=\"0 0 1 1\"><script>alert(1)</script></svg>"}]}),
+        )
+        .unwrap();
+    assert_eq!(st["title"], r"\(x\)");
+    assert_eq!(st["missing_formulas"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn parse_text_describes_a_label_without_touching_the_map() {
+    let mut s = Session::new("Root");
+    let r = s
+        .invoke("parse_text", &json!({"text": "Reazione\nvedi \\(\\ce{H2O}\\)"}))
+        .unwrap();
+    assert_eq!(
+        r["lines"],
+        json!([
+            [{"text": "Reazione"}],
+            [{"text": "vedi "}, {"key": "i:\\ce{H2O}", "tex": "\\ce{H2O}", "display": false}]
+        ])
+    );
+    assert!(!s.doc.can_undo());
+}
