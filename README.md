@@ -32,6 +32,21 @@ explains how). Each node has its
 own font, new branches inherit their parent's font, and exported SVGs embed
 just the fonts and weights the map uses.
 
+## Text formatting and background
+
+While editing, select words and use the bar under the editor, or Ctrl or Cmd
+with B, I and U: bold, italic, underline, strikethrough, bulleted and numbered
+lists. In a list Enter starts the next item, and on an empty item it ends the
+list; elsewhere Enter adds a sibling and Shift+Enter a new line. With a node
+only selected, the same buttons of the format bar act on its whole text.
+
+The Background button of the format bar puts a colour behind the text, from a
+set of soft colours or of your choice, or takes it away. The text turns dark or
+light to stay readable.
+
+Everything is saved in the `.mindloom` file and drawn in the SVG export.
+Markdown gets the formatting and the lists, OPML the plain text.
+
 ## Formulas
 
 While editing a label, the Formula button writes `\( \)` and the Reaction button
@@ -59,7 +74,7 @@ system font; outside the formula they use the font of the node.
 ## Develop
 
 ```
-cargo test                                              # 109 tests
+cargo test                                              # 126 tests
 cargo run -p mindmap_api --example dev_server           # UI at http://127.0.0.1:5173
 cargo run -p mindmap_io --example sample -- out.svg     # render a sample map
 ```

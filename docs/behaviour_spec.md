@@ -31,11 +31,27 @@ Nothing is ever copied from Ayoa.
   control points to bend them by hand.
 * Branches can carry a small task check mark and a label that follows the curve.
 
-## Text background colour (to build)
-* The text field of a node can have a coloured background, chosen in the format
-  bar, with a "none" option (the default).
+## Text background colour (implemented)
+* The text of a node can have a coloured background, chosen in the format bar
+  from a set of soft colours or freely, with a "none" option (the default).
 * The background follows the size of the content (text and formulas), is kept
   while editing, saved in the `.mindloom` file and included in the SVG export.
+* The text on it turns dark or light, whichever reads better.
+
+## Text formatting (implemented)
+* Bold, italic, underline and strikethrough apply to the selected words while
+  editing, or to the whole text when the node is only selected.
+* Each line of a text can be plain, a bulleted item or a numbered item. Items
+  that follow each other share their left edge; numbers count by themselves and
+  start again after any line that is not numbered. There is one level of list.
+* While editing, Enter in a list starts the next item, and on an empty item it
+  ends the list. Elsewhere Enter keeps adding a sibling, Shift+Enter a new line.
+* Keys: Ctrl or Cmd with B, I, U. Pasted text arrives without formatting.
+* Formulas are not affected by the formatting of the text around them.
+* Saving a text with its formatting is one undo step. Maps saved before open
+  unchanged.
+* Export: everything in SVG; bold, italic, underline, strikethrough and lists in
+  Markdown; OPML keeps the plain text only.
 
 ## Images (implemented)
 * A picture can be a node of the tree: it hangs on a branch like any node, can
@@ -93,9 +109,10 @@ duplicate, delete.
 | Save and open (.mindloom), export SVG, Markdown, OPML, import OPML | done |
 | Images: as a node (with optional caption) or free on the canvas, resize, paste, drop, save, SVG export | done |
 | Formulas and chemical reactions: inline or alone, live preview, save, all exports | done |
-| Text background colour | next |
+| Text background colour | done |
+| Bold, italic, underline, strikethrough on single words, bulleted and numbered lists | done |
 | Branch styles beyond tapered, dotted, straight; control points | next |
-| Underline, alignment, notes, task check marks, branch labels | next |
+| Alignment, notes, task check marks, branch labels | next |
 | Themes, branch thickness slider, shadows, background, auto focus | next |
 | PNG and PDF export, templates, folders | later |
 | Task board, whiteboard, AI ideas, collaboration | not planned for now |

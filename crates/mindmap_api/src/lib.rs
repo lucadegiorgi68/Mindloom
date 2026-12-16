@@ -2,6 +2,7 @@
 //! Every UI action is a named command with JSON arguments, so the shell
 //! stays a thin wrapper and all behaviour is testable here.
 use mindmap_core::content::{self, Formula, Segment};
+use mindmap_core::rich::{self, Line, ListKind};
 use mindmap_core::{build_scene, Document, LinkArrow, LinkStyle, MindMap, Shape};
 use serde_json::{json, Value};
 
@@ -86,6 +87,10 @@ impl Session {
             "title": self.doc.map.nodes[&self.doc.map.root].text,
             "nodes": self.doc.map.nodes.values().map(|n| json!({
                 "id": n.id, "bold": n.bold, "italic": n.italic,
+                "underline": n.underline, "strike": n.strike,
+                "background": n.background,
+                // The text with its formatting, for the editor.
+                "lines": rich::lines(n),
                 "font_size": n.font_size, "shape": n.shape,
                 "font": mindmap_core::fonts::resolve(&n.font).name,
                 "image_width": n.image.as_ref().map(|i| i.width),
@@ -132,11 +137,29 @@ impl Session {
                 return Ok(s);
             }
             "set_text" => {
-                let (i, t) = (id(a, "id")?, text(a, "text")?.to_string());
+                let i = id(a, "id")?;
+                // Either `lines`, with their formatting, or a plain `text`.
+                let lines: Option<Vec<Line>> = match a.get("lines") {
+                    Some(v) => {
+                        Some(serde_json::from_value(v.clone()).map_err(|_| "unreadable 'lines'")?)
+                    }
+                    None => None,
+                };
+                let plain = if lines.is_none() {
+                    text(a, "text")?
+                } else {
+                    ""
+                };
                 // Text and renderings go in together: one step of undo.
                 let list = renderings(a);
                 self.doc
-                    .edit(|m| m.set_text(i, &t).then(|| store_renderings(m, &list)))
+                    .edit(|m| {
+                        match &lines {
+                            Some(l) => m.set_rich_text(i, l),
+                            None => m.set_text(i, plain),
+                        }
+                        .then(|| store_renderings(m, &list))
+                    })
                     .ok_or("no such node")?;
             }
             "parse_text" => {
@@ -213,6 +236,21 @@ impl Session {
                     })
                     .ok_or("no such node")?;
             }
+            "set_background" => {
+                // `color` is null, or missing, for no background.
+                let i = id(a, "id")?;
+                let color = match a.get("color") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::String(c)) if is_hex(c) => Some(c.clone()),
+                    Some(_) => return Err("colour must look like #rrggbb".into()),
+                };
+                self.doc
+                    .edit(|m| {
+                        m.nodes.get_mut(&i)?.background = color;
+                        Some(())
+                    })
+                    .ok_or("no such node")?;
+            }
             "set_shape" => {
                 let i = id(a, "id")?;
                 let shape: Shape =
@@ -233,17 +271,28 @@ impl Session {
                         return Err(format!("unknown font '{f}'"));
                     }
                 }
+                let list: Option<ListKind> = match a.get("list") {
+                    Some(v) => {
+                        Some(serde_json::from_value(v.clone()).map_err(|_| "unknown list kind")?)
+                    }
+                    None => None,
+                };
+                let flag = |key: &str| a.get(key).and_then(Value::as_bool);
                 self.doc
                     .edit(|m| {
                         let n = m.nodes.get_mut(&i)?;
+                        rich::set_marks(
+                            n,
+                            flag("bold"),
+                            flag("italic"),
+                            flag("underline"),
+                            flag("strike"),
+                        );
+                        if let Some(l) = list {
+                            rich::set_list(n, l);
+                        }
                         if let Some(f) = font {
                             n.font = f.to_string();
-                        }
-                        if let Some(b) = a.get("bold").and_then(Value::as_bool) {
-                            n.bold = b;
-                        }
-                        if let Some(b) = a.get("italic").and_then(Value::as_bool) {
-                            n.italic = b;
                         }
                         if let Some(f) = a.get("font_size").and_then(Value::as_f64) {
                             n.font_size = (f as f32).clamp(8.0, 80.0);

@@ -78,7 +78,11 @@ fn rendering_is_measured_and_rebuilt_without_notes() {
         "<g stroke=\"currentColor\" fill=\"currentColor\" stroke-width=\"0\" transform=\"scale(1,-1)\">\
          <g><path d=\"M52 289Q59 331 106 386Z\"/></g></g>"
     );
-    assert_eq!(r.clone().checked(), Some(r), "checking twice changes nothing");
+    assert_eq!(
+        r.clone().checked(),
+        Some(r),
+        "checking twice changes nothing"
+    );
 }
 
 #[test]
@@ -177,9 +181,14 @@ fn runs_follow_each_other_inside_the_node() {
             x: x0,
             y: y0,
             text: first,
-        }, Run::Formula { x: x1, y: y1, scale, key }, Run::Text {
-            x: x2,
-            text: last, ..
+            ..
+        }, Run::Formula {
+            x: x1,
+            y: y1,
+            scale,
+            key,
+        }, Run::Text {
+            x: x2, text: last, ..
         }] = &n.runs[..]
         else {
             panic!("three runs, got {:?}", n.runs);

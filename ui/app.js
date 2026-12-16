@@ -129,21 +129,32 @@ function drawNode(n) {
     else el('rect', { ...box, class: 'imgph', 'data-nimg': n.id }, g);
   }
   if (editing && editing.id === n.id) return; // the editor overlay shows the text
-  const label = (x, y, anchor, line) => {
+  const bg = n.background;
+  if (bg) {
+    const b = bg.rect;
+    el('rect', { class: 'textbg', x: b.cx - b.w / 2, y: b.cy - b.h / 2, width: b.w, height: b.h, rx: 6,
+      fill: bg.color, 'pointer-events': 'none' }, g);
+  }
+  const label = (x, y, anchor, line, m) => {
     const t = el('text', { x, y, 'text-anchor': anchor, 'font-family': n.font_stack, 'font-size': n.font_size,
-      'font-weight': n.bold ? 700 : 400, 'font-style': n.italic ? 'italic' : 'normal' }, g);
+      'font-weight': m.bold ? 700 : 400, 'font-style': m.italic ? 'italic' : 'normal' }, g);
+    const strokes = [m.underline && 'underline', m.strike && 'line-through'].filter(Boolean).join(' ');
+    // Blanks at the ends are drawn too, so the stroke has no gaps.
+    if (strokes) { t.style.textDecoration = strokes; t.style.whiteSpace = 'pre'; }
+    if (bg) t.style.fill = bg.text_color;
     t.textContent = line;
   };
   if (n.runs.length) {
     for (const run of n.runs) {
-      if (run.kind === 'text') label(run.x, run.y, 'start', run.text);
-      else el('g', { class: 'formula', transform: `translate(${run.x} ${run.y}) scale(${run.scale})` }, g)
-        .innerHTML = formulaBodies.get(run.key) || '';
+      if (run.kind === 'text') { label(run.x, run.y, 'start', run.text, run.marks); continue; }
+      const f = el('g', { class: 'formula', transform: `translate(${run.x} ${run.y}) scale(${run.scale})` }, g);
+      f.innerHTML = formulaBodies.get(run.key) || '';
+      if (bg) f.style.color = bg.text_color;
     }
   } else {
     const lines = n.text.split('\n');
     lines.forEach((line, i) =>
-      label(r.cx, n.text_baseline - (lines.length - 1 - i) * n.font_size * 1.25, 'middle', line));
+      label(r.cx, n.text_baseline - (lines.length - 1 - i) * n.font_size * 1.25, 'middle', line, n));
   }
   if (n.collapsed && n.has_children) {
     const left = n.side === 'Left';
@@ -251,7 +262,7 @@ function updateImageBar() {
   const b = imageBox(), bar = $('imagebar');
   bar.hidden = !b || !!editing;
   if (bar.hidden) return;
-  bar.style.bottom = $('formatbar').hidden ? '46px' : '98px';
+  bar.style.bottom = $('formatbar').hidden ? '46px' : 54 + $('formatbar').offsetHeight + 'px';
   const w = Math.round(b.rect.w);
   $('i-size').value = w;
   $('i-size-val').textContent = w + ' px';
@@ -502,7 +513,7 @@ async function renderMissing() {
 // Live preview under the editor.
 let previewRun = 0;
 async function updatePreview() {
-  const run = ++previewRun, box = $('preview'), text = editor.value;
+  const run = ++previewRun, box = $('preview'), text = textOf(readEditor());
   if (!text.includes('\\(')) { box.hidden = true; placeMathBar(); return; }
   const rows = [];
   try {
@@ -543,14 +554,14 @@ function placeMathBar() {
 
 // Puts the delimiters around the selected text, or leaves the cursor between them.
 function insertFormula(before, after) {
-  let a = editor.selectionStart, b = editor.selectionEnd;
-  const v = editor.value, picked = v.slice(a, b).replace(/\n/g, ' ');
+  const s = getSelection(), picked = s.toString().replace(/\s*\n\s*/g, ' ');
   // Inside an empty formula, for example to turn it into a reaction.
-  if (a === b && v.slice(a - 2, a) === '\\(' && v.slice(b, b + 2) === '\\)') { a -= 2; b += 2; }
-  editor.setRangeText(before + picked + after, a, b, 'end');
-  const at = a + before.length + picked.length;
-  editor.setSelectionRange(at, at);
-  editor.dispatchEvent(new Event('input'));
+  const t = s.anchorNode, at = s.anchorOffset;
+  if (s.isCollapsed && t?.nodeType === Node.TEXT_NODE && t.data.slice(at - 2, at) === '\\(' && t.data.slice(at, at + 2) === '\\)') {
+    s.setBaseAndExtent(t, at - 2, t, at + 2);
+  }
+  document.execCommand('insertText', false, before + picked + after);
+  for (let i = 0; i < after.length; i++) s.modify('move', 'backward', 'character');
 }
 // Pressing the bar must not take the focus: losing it closes the editor.
 $('mathbar').addEventListener('mousedown', (e) => e.preventDefault());
@@ -688,18 +699,60 @@ for (const b of document.querySelectorAll('#shapes button')) {
 }
 $('f-bold').onclick = () => { const m = meta(sel); m && act('set_format', { id: sel, bold: !m.bold }); };
 $('f-italic').onclick = () => { const m = meta(sel); m && act('set_format', { id: sel, italic: !m.italic }); };
+$('f-underline').onclick = () => { const m = meta(sel); m && act('set_format', { id: sel, underline: !m.underline }); };
+$('f-strike').onclick = () => { const m = meta(sel); m && act('set_format', { id: sel, strike: !m.strike }); };
+const allItems = (m, kind) => m.lines.some((l) => l.list === kind) && m.lines.every((l) => l.list === kind || !l.parts.length);
+for (const [b, kind] of [['f-bullet', 'Bullet'], ['f-number', 'Number']]) {
+  $(b).onclick = () => { const m = meta(sel); m && act('set_format', { id: sel, list: allItems(m, kind) ? 'None' : kind }); };
+}
+
+// Soft colours for the ground of a text, so it stays easy to read.
+const BACKGROUNDS = ['#ffe3e0', '#ffe9cc', '#fff4bf', '#e0f5d0', '#d2f3f1', '#d9ebff', '#e8dfff', '#fbe0f4', '#e6e9ef'];
+let bgOpen = null; // the node the picker is open for
+const setBackground = (color) => sel !== null && act('set_background', { id: sel, color });
+for (const c of BACKGROUNDS) {
+  const i = document.createElement('i');
+  i.style.background = c; i.title = c; i.dataset.color = c;
+  i.onclick = () => setBackground(c);
+  $('bg-swatches').appendChild(i);
+}
+$('f-background').onclick = () => { bgOpen = bgOpen === sel ? null : sel; updateFormatBar(); };
+$('bg-none').onclick = () => setBackground(null);
+// While the colour is being chosen it is only shown; the choice is one step.
+$('bg-color').oninput = (e) => world.querySelector(`g[data-id="${sel}"] .textbg`)?.setAttribute('fill', e.target.value);
+$('bg-color').onchange = (e) => setBackground(e.target.value);
+
+function updateBackgroundPicker(m) {
+  const box = $('bgpick');
+  if (bgOpen !== sel) bgOpen = null;
+  box.hidden = bgOpen === null || !m;
+  if (box.hidden) return;
+  $('bg-none').classList.toggle('on', !m.background);
+  for (const i of document.querySelectorAll('#bg-swatches i')) i.classList.toggle('on', i.dataset.color === m.background);
+  $('bg-color').value = m.background || '#ffffff';
+  const b = $('f-background').getBoundingClientRect(), half = box.offsetWidth / 2;
+  box.style.left = Math.max(half + 8, Math.min(innerWidth - half - 8, b.left + b.width / 2)) + 'px';
+  box.style.top = $('formatbar').getBoundingClientRect().top - box.offsetHeight - 8 + 'px';
+}
+
 $('f-smaller').onclick = () => { const m = meta(sel); m && act('set_format', { id: sel, font_size: m.font_size - 2 }); };
 $('f-bigger').onclick = () => { const m = meta(sel); m && act('set_format', { id: sel, font_size: m.font_size + 2 }); };
 
 function updateFormatBar() {
   const bar = $('formatbar');
   bar.hidden = sel === null || !!editing;
-  if (bar.hidden) return;
+  if (bar.hidden) { updateBackgroundPicker(null); return; }
   const m = meta(sel), n = nodeById(sel);
   for (const b of document.querySelectorAll('#shapes button')) b.classList.toggle('on', b.dataset.shape === m.shape);
   $('f-font').value = m.font;
   $('f-bold').classList.toggle('on', m.bold);
   $('f-italic').classList.toggle('on', m.italic);
+  $('f-underline').classList.toggle('on', m.underline);
+  $('f-strike').classList.toggle('on', m.strike);
+  $('f-bullet').classList.toggle('on', allItems(m, 'Bullet'));
+  $('f-number').classList.toggle('on', allItems(m, 'Number'));
+  $('f-background').classList.toggle('on', !!m.background);
+  updateBackgroundPicker(m);
   $('f-color').value = n.color;
 }
 
@@ -902,11 +955,112 @@ svg.addEventListener('wheel', (e) => {
 // ---------- Editing ----------
 const editor = $('editor');
 
-function placeEditor(sx, sy, fontSize, bold, italic, stack) {
+// The editor holds one <div> per line, with data-list on list items, and plain
+// b, i, u, s elements for the marks. Rust reads and writes the same thing as
+// lines of parts; nothing else that ends up in the editor is ever read.
+const MARK_TAGS = { bold: 'b', italic: 'i', underline: 'u', strike: 's' };
+
+function writeEditor(lines) {
+  editor.replaceChildren(...(lines.length ? lines : [{ list: 'None', parts: [] }]).map((l) => {
+    const row = document.createElement('div');
+    row.dataset.list = l.list;
+    for (const p of l.parts) {
+      let node = document.createTextNode(p.text);
+      for (const m in MARK_TAGS) {
+        if (!p[m]) continue;
+        const e = document.createElement(MARK_TAGS[m]);
+        e.appendChild(node); node = e;
+      }
+      row.appendChild(node);
+    }
+    if (!l.parts.length) row.appendChild(document.createElement('br'));
+    return row;
+  }));
+}
+
+function readEditor() {
+  const lines = [];
+  let cur = null;
+  const open = (list) => { cur = { list, parts: [] }; lines.push(cur); };
+  const walk = (node, marks, list) => {
+    for (const c of node.childNodes) {
+      if (c.nodeType === Node.TEXT_NODE) {
+        if (!cur) open(list);
+        c.data.split('\n').forEach((text, i) => {
+          if (i) open(list);
+          // Editing can cut a text in pieces that look the same: they are one.
+          const last = cur.parts[cur.parts.length - 1];
+          if (last && Object.keys(MARK_TAGS).every((m) => last[m] === marks[m])) last.text += text;
+          else if (text) cur.parts.push({ text, ...marks });
+        });
+      } else if (c.nodeName === 'BR') {
+        // The last break of a line only holds the line open.
+        if (!cur) open(list);
+        if (c.nextSibling) open(list);
+      } else if (c.nodeName === 'DIV' || c.nodeName === 'P') {
+        const own = c.dataset.list || 'None';
+        open(own);
+        walk(c, marks, own);
+        cur = null;
+      } else if (c.nodeType === Node.ELEMENT_NODE) {
+        const s = c.style, line = s.textDecorationLine || s.textDecoration || '';
+        const weight = s.fontWeight, tag = c.nodeName;
+        walk(c, {
+          bold: weight ? weight === 'bold' || +weight >= 600 : marks.bold || tag === 'B' || tag === 'STRONG',
+          italic: s.fontStyle ? s.fontStyle === 'italic' : marks.italic || tag === 'I' || tag === 'EM',
+          underline: marks.underline || tag === 'U' || line.includes('underline'),
+          strike: marks.strike || tag === 'S' || tag === 'STRIKE' || tag === 'DEL' || line.includes('line-through'),
+        }, list);
+      }
+    }
+  };
+  walk(editor, { bold: false, italic: false, underline: false, strike: false }, 'None');
+  return lines;
+}
+const textOf = (lines) => lines.map((l) => l.parts.map((p) => p.text).join('')).join('\n');
+
+// The lines the selection touches.
+function pickedRows() {
+  const s = getSelection();
+  if (!s.rangeCount || !editor.contains(s.anchorNode)) return [];
+  const r = s.getRangeAt(0);
+  return [...editor.children].filter((d) => r.intersectsNode(d));
+}
+
+function toggleMark(command) {
+  document.execCommand('styleWithCSS', false, false);
+  document.execCommand(command);
+  updateMarkButtons();
+}
+function toggleList(kind) {
+  const rows = pickedRows(), off = rows.every((d) => d.dataset.list === kind);
+  for (const d of rows) d.dataset.list = off ? 'None' : kind;
+  editorChanged();
+}
+function updateMarkButtons() {
+  if (editor.hidden) return;
+  for (const b of document.querySelectorAll('#mathbar [data-mark]')) b.classList.toggle('on', document.queryCommandState(b.dataset.mark));
+  const rows = pickedRows();
+  for (const b of document.querySelectorAll('#mathbar [data-list]')) {
+    b.classList.toggle('on', rows.length > 0 && rows.every((d) => d.dataset.list === b.dataset.list));
+  }
+}
+for (const b of document.querySelectorAll('#mathbar [data-mark]')) b.onclick = () => toggleMark(b.dataset.mark);
+for (const b of document.querySelectorAll('#mathbar [data-list]')) b.onclick = () => toggleList(b.dataset.list);
+document.addEventListener('selectionchange', () => { if (editing) updateMarkButtons(); });
+
+function focusEditor(selectAll) {
+  editor.focus();
+  const s = getSelection();
+  s.selectAllChildren(editor);
+  if (!selectAll) s.collapseToEnd();
+}
+
+function placeEditor(sx, sy, fontSize, stack, bg) {
   editor.style.fontFamily = stack || stackOf('Open Sans');
   editor.style.fontSize = fontSize * view.k + 'px';
-  editor.style.fontWeight = bold ? 700 : 400;
-  editor.style.fontStyle = italic ? 'italic' : 'normal';
+  editor.style.background = bg ? bg.color : '';
+  editor.style.color = bg ? bg.text_color : '';
   editor.dataset.sx = sx; editor.dataset.sy = sy;
   sizeEditor(sx, sy);
   updatePreview();
@@ -934,13 +1088,16 @@ function startEdit(id, fresh, keepValue = false) {
   editing = { id, fresh };
   sel = id; render();
   const r = n.rect;
-  if (!keepValue) editor.value = n.text;
+  if (!keepValue) writeEditor(meta(id).lines);
   editor.hidden = false;
+  // What it starts from, to tell at the end whether anything was changed.
+  if (!keepValue) editing.before = JSON.stringify(readEditor());
   // A picture node has its text as a caption under the picture.
   const ey = n.image ? n.text_baseline - n.font_size * 0.35 : r.cy;
-  placeEditor(view.x + r.cx * view.k, view.y + ey * view.k, n.font_size, n.bold, n.italic, n.font_stack);
-  editor.focus();
-  if (!keepValue && !wasPending) editor.select();
+  placeEditor(view.x + r.cx * view.k, view.y + ey * view.k, n.font_size, n.font_stack, n.background);
+  if (!keepValue) focusEditor(!wasPending);
+  else if (document.activeElement !== editor) focusEditor(false);
+  updateMarkButtons();
 }
 
 // Opens the editor at once, before Rust has created the node, so no
@@ -949,12 +1106,12 @@ function startEdit(id, fresh, keepValue = false) {
 function startPendingEdit(create) {
   const base = sel !== null && nodeById(sel) ? nodeById(sel).rect : { cx: 0, cy: 0, w: 0 };
   const sx = view.x + (base.cx + (base.w / 2 + 90)) * view.k, sy = view.y + base.cy * view.k;
-  editor.value = '';
+  writeEditor([]);
   editor.hidden = false;
   const mine = { id: null, fresh: true, pending: true };
   editing = mine;
-  placeEditor(sx, sy, 20, false, false);
-  editor.focus();
+  placeEditor(sx, sy, 20);
+  focusEditor(false);
   mine.ready = Promise.resolve().then(create).then((st) => {
     if (!st) { if (editing === mine) { editing = null; editor.hidden = true; $('mathbar').hidden = true; } return null; }
     // If the editor was already closed (fast typist), do not reopen it.
@@ -964,41 +1121,55 @@ function startPendingEdit(create) {
   return mine.ready;
 }
 
+// The editor takes the size of its content; here it is only centred.
 function sizeEditor(sx, sy) {
-  const lines = editor.value.split('\n');
-  const longest = Math.max(4, ...lines.map((l) => l.length));
-  const fs = parseFloat(editor.style.fontSize);
-  // The source of a formula can be long: past the window it wraps.
-  const w = Math.min(longest * fs * 0.62 + 24, innerWidth - 20);
-  const rows = lines.reduce((sum, l) => sum + Math.max(1, Math.ceil((l.length * fs * 0.62) / (w - 23))), 0);
-  const h = rows * fs * 1.35 + 10;
-  editor.style.width = w + 'px'; editor.style.height = h + 'px';
+  editor.style.left = '0px';
+  const w = editor.offsetWidth, h = editor.offsetHeight;
   editor.style.left = Math.max(10, Math.min(innerWidth - w - 10, sx - w / 2)) + 'px';
   editor.style.top = sy - h / 2 + 'px';
 }
-editor.addEventListener('input', () => {
+function editorChanged() {
+  // Deleting everything can take the last line away: there is always one.
+  if (!editor.querySelector(':scope > div')) {
+    writeEditor(readEditor());
+    focusEditor(false);
+  }
   sizeEditor(+editor.dataset.sx, +editor.dataset.sy);
   placeMathBar();
+  updateMarkButtons();
   updatePreview();
+}
+editor.addEventListener('input', editorChanged);
+// Text comes in without the formatting it had elsewhere.
+editor.addEventListener('paste', (e) => {
+  e.preventDefault();
+  const rows = (e.clipboardData?.getData('text/plain') || '').replace(/\r/g, '').replace(/\n+$/, '').split('\n');
+  rows.forEach((row, i) => {
+    if (i) document.execCommand('insertParagraph');
+    if (row) document.execCommand('insertText', false, row);
+  });
 });
+editor.addEventListener('dragstart', (e) => e.preventDefault());
+editor.addEventListener('drop', (e) => e.preventDefault());
 
 // Closes the editor synchronously and returns what it held. Everything that
 // needs Rust happens afterwards in finishEdit, so typing can carry on at once.
 function closeEditor() {
-  const cur = editing, text = editor.value;
-  editing = null; editor.hidden = true; editor.value = '';
+  const cur = editing, lines = readEditor();
+  editing = null; editor.hidden = true; editor.replaceChildren();
   $('mathbar').hidden = true; $('preview').hidden = true;
-  return { cur, text };
+  return { cur, lines };
 }
 
-async function finishEdit({ cur, text }) {
+async function finishEdit({ cur, lines }) {
   if (!cur) return null;
   const id = cur.ready ? await cur.ready : cur.id;
   if (id == null) return null;
+  const text = textOf(lines);
   if (cur.fresh && text.trim() === '') { await act('undo'); sel = null; render(); return null; }
-  const n = nodeById(id);
-  if (n && n.text !== text) await act('set_text', async () => ({ id, text, formulas: await formulasOf(text) }));
-  else render();
+  if (nodeById(id) && JSON.stringify(lines) !== cur.before) {
+    await act('set_text', async () => ({ id, lines, formulas: await formulasOf(text) }));
+  } else render();
   return id;
 }
 const commitEdit = () => finishEdit(closeEditor());
@@ -1010,11 +1181,27 @@ async function cancelEdit() {
   if (cur.fresh && id != null) await act('undo'); else render();
 }
 
+// In a list Enter makes the next item, and on an empty item it ends the list.
+// Returns false where Enter has its usual meaning.
+function enterInList() {
+  const row = pickedRows()[0];
+  if (!row || row.dataset.list === 'None' || !row.dataset.list) return false;
+  if (row.textContent) document.execCommand('insertParagraph');
+  else { row.dataset.list = 'None'; editorChanged(); }
+  return true;
+}
+
+const MARK_KEYS = { b: 'bold', i: 'italic', u: 'underline' };
 editor.addEventListener('keydown', (e) => {
   e.stopPropagation();
-  if (e.key === 'Escape') { e.preventDefault(); cancelEdit(); }
-  else if (e.key === 'Enter' && !e.shiftKey) {
+  if (e.isComposing) return; // the key belongs to the input method
+  const mark = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && MARK_KEYS[e.key.toLowerCase()];
+  if (mark) { e.preventDefault(); toggleMark(mark); }
+  else if (e.key === 'Escape') { e.preventDefault(); cancelEdit(); }
+  else if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); document.execCommand('insertParagraph'); }
+  else if (e.key === 'Enter') {
     e.preventDefault();
+    if (enterInList()) return;
     const done = commitEdit();
     startPendingEdit(async () => {
       const id = await done;
@@ -1144,6 +1331,10 @@ addEventListener('keydown', (e) => {
   else if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); doSave(); }
   else if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); doOpen(); }
   else if (mod && e.key.toLowerCase() === 'n') { e.preventDefault(); $('b-new').click(); }
+  else if (mod && !e.altKey && !e.shiftKey && sel !== null && 'biu'.includes(e.key.toLowerCase())) {
+    e.preventDefault();
+    $({ b: 'f-bold', i: 'f-italic', u: 'f-underline' }[e.key.toLowerCase()]).click();
+  }
   else if (mod && e.key === '0') { e.preventDefault(); fit(); }
   else if (e.key === 'Escape') { if (linkMode) setLinkMode(false); else { sel = null; selLink = null; selFree = null; render(); } }
   else if (selFree !== null && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); act('delete_free_image', { id: selFree }); }

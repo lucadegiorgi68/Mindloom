@@ -235,3 +235,76 @@ fn a_hostile_rendering_in_a_file_is_dropped() {
     assert_eq!(m.missing_formulas().len(), 2, "to be rendered again");
     assert!(!to_svg(&m).contains("<script"));
 }
+
+// ---------- Formatting and background ----------
+
+fn lines(json: &str) -> Vec<mindmap_core::rich::Line> {
+    serde_json::from_str(json).unwrap()
+}
+
+fn formatted() -> (MindMap, u64) {
+    let mut m = MindMap::new("Root");
+    let id = m.add_child(1, "").unwrap();
+    m.set_rich_text(
+        id,
+        &lines(
+            r#"[{"parts":[{"text":"Un "},{"text":"testo ","bold":true},{"text":"vario","bold":true,"italic":true}]},
+                {"list":"Bullet","parts":[{"text":"via","strike":true},{"text":" questo"}]},
+                {"list":"Number","parts":[{"text":"primo"}]},
+                {"list":"Number","parts":[{"text":"secondo","underline":true}]},
+                {"parts":[{"text":"fine"}]}]"#,
+        ),
+    );
+    m.add_child(id, "Figlio").unwrap();
+    (m, id)
+}
+
+#[test]
+fn markdown_writes_marks_and_nests_lists() {
+    let md = to_markdown(&formatted().0);
+    let want = "# Root\n\n* Un **testo *vario***\n  * ~~via~~ questo\n  1. primo\n  2. <u>secondo</u>\n\n  fine\n  * Figlio\n";
+    assert_eq!(md, want);
+}
+
+#[test]
+fn markdown_of_a_label_that_starts_with_a_list_has_a_head() {
+    let mut m = MindMap::new("Root");
+    let id = m.add_child(1, "").unwrap();
+    let items = r#"[{"list":"Number","parts":[{"text":"uno"}]},{"list":"Number","parts":[{"text":"due"}]}]"#;
+    m.set_rich_text(id, &lines(items));
+    assert_eq!(to_markdown(&m), "# Root\n\n* uno\n  2. due\n");
+}
+
+#[test]
+fn svg_draws_marks_lists_and_backgrounds() {
+    let (mut m, id) = formatted();
+    m.nodes.get_mut(&id).unwrap().background = Some("#fff4bf".into());
+    m.dark_mode = true;
+    let svg = to_svg(&m);
+    assert!(svg.contains("fill=\"#fff4bf\""));
+    assert!(svg.contains("fill=\"#333333\" font-weight=\"700\" font-style=\"italic\">vario<"));
+    assert!(svg.contains("text-decoration=\"line-through\" xml:space=\"preserve\">via<"));
+    assert!(svg.contains(">•</text>") && svg.contains(">2.</text>"));
+    assert!(svg.contains("font-weight:700") && svg.contains("font-weight:400"));
+}
+
+#[test]
+fn files_keep_formatting_and_older_ones_still_open() {
+    let (mut m, id) = formatted();
+    m.nodes.get_mut(&id).unwrap().background = Some("#fff4bf".into());
+    let json = to_json(&m);
+    let back = from_json(&json).unwrap();
+    assert_eq!(back.nodes[&id].spans, m.nodes[&id].spans);
+    assert_eq!(back.nodes[&id].lists, m.nodes[&id].lists);
+    assert_eq!(back.nodes[&id].background.as_deref(), Some("#fff4bf"));
+
+    let mut old: serde_json::Value = serde_json::from_str(&json).unwrap();
+    for n in old["map"]["nodes"].as_object_mut().unwrap().values_mut() {
+        for key in ["underline", "strike", "spans", "lists", "background"] {
+            assert!(n.as_object_mut().unwrap().remove(key).is_some());
+        }
+    }
+    let back = from_json(&old.to_string()).unwrap();
+    assert_eq!(back.nodes[&id].text, m.nodes[&id].text);
+    assert!(back.nodes[&id].spans.is_empty() && back.nodes[&id].background.is_none());
+}

@@ -504,7 +504,9 @@ fn text_and_formulas_are_one_undo_step() {
     assert_eq!(st["missing_formulas"], json!([]));
     assert_eq!(st["scene"]["nodes"][0]["runs"][1]["kind"], "formula");
     let key = st["scene"]["nodes"][0]["runs"][1]["key"].clone();
-    let got = s.invoke("get_formulas", &json!({"keys": [key, "i:unknown"]})).unwrap();
+    let got = s
+        .invoke("get_formulas", &json!({"keys": [key, "i:unknown"]}))
+        .unwrap();
     let got = got["formulas"].as_object().unwrap();
     assert_eq!(got.len(), 1);
     assert_eq!(got[key.as_str().unwrap()], "<path d=\"M1 2Z\"/>");
@@ -512,14 +514,20 @@ fn text_and_formulas_are_one_undo_step() {
     assert_eq!(st["title"], "Root");
     assert_eq!(st["can_undo"], false);
     let st = s.invoke("redo", &json!({})).unwrap();
-    assert_eq!(st["missing_formulas"], json!([]), "the rendering comes back too");
+    assert_eq!(
+        st["missing_formulas"],
+        json!([]),
+        "the rendering comes back too"
+    );
 }
 
 #[test]
 fn storing_missing_formulas_is_not_an_edit() {
     let mut s = Session::new("Root");
-    s.invoke("set_text", &json!({"id": 1, "text": r"\(x\)"})).unwrap();
-    s.invoke("add_child", &json!({"parent": 1, "text": "A"})).unwrap();
+    s.invoke("set_text", &json!({"id": 1, "text": r"\(x\)"}))
+        .unwrap();
+    s.invoke("add_child", &json!({"parent": 1, "text": "A"}))
+        .unwrap();
     let st = s.invoke("undo", &json!({})).unwrap();
     assert_eq!(
         st["missing_formulas"],
@@ -537,7 +545,10 @@ fn storing_missing_formulas_is_not_an_edit() {
     assert_eq!(st["can_redo"], true);
     assert_eq!(s.doc.map.formulas.len(), 1);
     let st = s.invoke("undo", &json!({})).unwrap();
-    assert_eq!((&st["title"], &st["can_undo"]), (&json!("Root"), &json!(false)));
+    assert_eq!(
+        (&st["title"], &st["can_undo"]),
+        (&json!("Root"), &json!(false))
+    );
 }
 
 #[test]
@@ -558,7 +569,10 @@ fn hostile_renderings_are_refused_but_the_text_is_kept() {
 fn parse_text_describes_a_label_without_touching_the_map() {
     let mut s = Session::new("Root");
     let r = s
-        .invoke("parse_text", &json!({"text": "Reazione\nvedi \\(\\ce{H2O}\\)"}))
+        .invoke(
+            "parse_text",
+            &json!({"text": "Reazione\nvedi \\(\\ce{H2O}\\)"}),
+        )
         .unwrap();
     assert_eq!(
         r["lines"],
@@ -568,4 +582,72 @@ fn parse_text_describes_a_label_without_touching_the_map() {
         ])
     );
     assert!(!s.doc.can_undo());
+}
+
+// ---------- Formatting and background ----------
+
+#[test]
+fn a_formatted_text_is_one_undo_step_and_comes_back_for_editing() {
+    let mut s = Session::new("Root");
+    let lines = json!([
+        { "list": "Bullet", "parts": [{ "text": "ab", "bold": true }, { "text": "c" }] }
+    ]);
+    let st = s
+        .invoke("set_text", &json!({ "id": 1, "lines": lines }))
+        .unwrap();
+    let n = &st["nodes"][0];
+    assert_eq!(n["lines"][0]["list"], "Bullet");
+    assert_eq!(n["lines"][0]["parts"][0]["text"], "ab");
+    assert_eq!(n["lines"][0]["parts"][0]["bold"], true);
+    assert_eq!(n["lines"][0]["parts"][1]["bold"], false);
+    assert_eq!(st["title"], "abc");
+    let st = s.invoke("undo", &json!({})).unwrap();
+    assert_eq!(
+        (&st["title"], &st["can_undo"]),
+        (&json!("Root"), &json!(false))
+    );
+    assert!(s
+        .invoke("set_text", &json!({ "id": 1, "lines": "no" }))
+        .is_err());
+}
+
+#[test]
+fn the_format_command_sets_strokes_and_lists() {
+    let mut s = Session::new("Root");
+    let st = s
+        .invoke(
+            "set_format",
+            &json!({ "id": 1, "underline": true, "strike": true, "list": "Number" }),
+        )
+        .unwrap();
+    let n = &st["nodes"][0];
+    assert_eq!(
+        (&n["underline"], &n["strike"]),
+        (&json!(true), &json!(true))
+    );
+    assert_eq!(n["lines"][0]["list"], "Number");
+    assert!(s
+        .invoke("set_format", &json!({ "id": 1, "list": "Stars" }))
+        .is_err());
+}
+
+#[test]
+fn background_is_set_cleared_and_checked() {
+    let mut s = Session::new("Root");
+    let st = s
+        .invoke("set_background", &json!({ "id": 1, "color": "#fff4bf" }))
+        .unwrap();
+    assert_eq!(st["nodes"][0]["background"], "#fff4bf");
+    assert_eq!(st["scene"]["nodes"][0]["background"]["color"], "#fff4bf");
+    let st = s
+        .invoke("set_background", &json!({ "id": 1, "color": null }))
+        .unwrap();
+    assert!(st["nodes"][0]["background"].is_null());
+    let st = s.invoke("undo", &json!({})).unwrap();
+    assert_eq!(st["nodes"][0]["background"], "#fff4bf");
+    for bad in ["red", "#12345", "\"/><script>"] {
+        assert!(s
+            .invoke("set_background", &json!({ "id": 1, "color": bad }))
+            .is_err());
+    }
 }

@@ -1,8 +1,10 @@
 //! Import and export for Mindloom maps.
 mod fontdata;
-use mindmap_core::content::{self, Run, Segment};
+use mindmap_core::content::{self, Piece, Run, Segment};
+use mindmap_core::rich::{self, ListKind, Marks};
 use mindmap_core::{
-    build_scene, scene::Scene, BranchStyle, FormulaRender, ImageAsset, LinkStyle, MindMap, Shape,
+    build_scene, scene::Scene, BranchStyle, FormulaRender, ImageAsset, LinkStyle, MindMap, Node,
+    Shape,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -201,27 +203,52 @@ pub fn scene_to_svg_with(
         if let Some(img) = &n.image {
             s.push_str(&image_tag(assets, img.asset, &img.rect));
         }
-        let mut label = |x: f32, y: f32, anchor: &str, line: &str| {
+        let mut fg = fg;
+        if let Some(b) = &n.background {
+            fg = &b.text_color;
             let _ = write!(
                 s,
-                "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"{}\" font-family=\"{}\" font-size=\"{:.0}\" fill=\"{}\" font-weight=\"{}\" font-style=\"{}\">{}</text>",
+                "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" rx=\"6\" fill=\"{}\"/>",
+                b.rect.left(), b.rect.top(), b.rect.w, b.rect.h, esc(&b.color)
+            );
+        }
+        let mut label = |x: f32, y: f32, anchor: &str, line: &str, m: Marks| {
+            let strokes = match (m.underline, m.strike) {
+                (false, false) => "",
+                // Blanks at the ends are drawn too, so the stroke has no gaps.
+                (true, false) => " text-decoration=\"underline\" xml:space=\"preserve\"",
+                (false, true) => " text-decoration=\"line-through\" xml:space=\"preserve\"",
+                (true, true) => {
+                    " text-decoration=\"underline line-through\" xml:space=\"preserve\""
+                }
+            };
+            let _ = write!(
+                s,
+                "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"{}\" font-family=\"{}\" font-size=\"{:.0}\" fill=\"{}\" font-weight=\"{}\" font-style=\"{}\"{}>{}</text>",
                 x, y, anchor, esc(&n.font_stack), n.font_size, fg,
-                if n.bold { "700" } else { "400" },
-                if n.italic { "italic" } else { "normal" },
+                if m.bold { "700" } else { "400" },
+                if m.italic { "italic" } else { "normal" },
+                strokes,
                 esc(line)
             );
         };
         if n.runs.is_empty() {
             let lines: Vec<&str> = n.text.lines().collect();
+            let marks = Marks {
+                bold: n.bold,
+                italic: n.italic,
+                underline: n.underline,
+                strike: n.strike,
+            };
             for (i, line) in lines.iter().enumerate() {
                 let y = n.text_baseline - (lines.len() - 1 - i) as f32 * n.font_size * 1.25;
-                label(r.cx, y, "middle", line);
+                label(r.cx, y, "middle", line, marks);
             }
             continue;
         }
         for run in &n.runs {
-            if let Run::Text { x, y, text } = run {
-                label(*x, *y, "start", text);
+            if let Run::Text { x, y, text, marks } = run {
+                label(*x, *y, "start", text, *marks);
             }
         }
         for run in &n.runs {
@@ -248,9 +275,19 @@ pub fn scene_to_svg_with(
 fn font_faces(scene: &Scene) -> String {
     let mut used: Vec<(String, u16)> = vec![];
     for n in &scene.nodes {
-        let key = (n.font.clone(), if n.bold { 700 } else { 400 });
-        if !used.contains(&key) {
-            used.push(key);
+        let mut add = |bold: bool| {
+            let key = (n.font.clone(), if bold { 700 } else { 400 });
+            if !used.contains(&key) {
+                used.push(key);
+            }
+        };
+        if n.runs.is_empty() {
+            add(n.bold);
+        }
+        for run in &n.runs {
+            if let Run::Text { marks, .. } = run {
+                add(marks.bold);
+            }
         }
     }
     let mut css = String::new();
@@ -281,39 +318,141 @@ fn font_faces(scene: &Scene) -> String {
     }
 }
 
-/// A label as one line of Markdown. Formulas become `$...$`, the form most
-/// Markdown readers typeset, and then a dollar of the text is escaped.
-fn markdown_label(text: &str) -> String {
-    if content::formulas(text).is_empty() {
-        return text.replace('\n', " ");
+/// Opens and closes Markdown marks so that they nest, whatever the order in
+/// which the styles of a line start and end.
+#[derive(Default)]
+struct MarkStack {
+    out: String,
+    open: Vec<usize>,
+}
+
+/// Opening and closing signs, in the order of `flags`.
+const SIGNS: [(&str, &str); 4] = [("<u>", "</u>"), ("~~", "~~"), ("**", "**"), ("*", "*")];
+
+fn flags(m: Marks) -> [bool; 4] {
+    [m.underline, m.strike, m.bold, m.italic]
+}
+
+impl MarkStack {
+    /// Leaves open exactly the marks of `m`.
+    fn switch(&mut self, m: Marks) {
+        let want = flags(m);
+        while self.open.iter().any(|i| !want[*i]) {
+            let i = self.open.pop().expect("a mark to close");
+            self.out.push_str(SIGNS[i].1);
+        }
+        for (i, sign) in SIGNS.iter().enumerate() {
+            if want[i] && !self.open.contains(&i) {
+                self.out.push_str(sign.0);
+                self.open.push(i);
+            }
+        }
     }
-    let lines: Vec<String> = content::parse(text)
-        .iter()
-        .map(|line| {
-            line.iter()
-                .map(|s| match s {
-                    Segment::Text(t) => t.replace('$', "\\$"),
-                    Segment::Formula(f) => format!("${}$", f.tex),
-                })
-                .collect()
-        })
-        .collect();
-    lines.join(" ")
+}
+
+/// One line of a label in Markdown. Formulas become `$...$`, the form most
+/// Markdown readers typeset, and then a dollar of the text is escaped.
+fn markdown_line(pieces: &[Piece], dollars: bool) -> String {
+    // Signs only count next to a word, so blanks are kept apart, and carry the
+    // marks that both their neighbours have.
+    let mut bits: Vec<(String, Marks, bool)> = vec![];
+    for p in pieces {
+        match &p.segment {
+            Segment::Formula(f) => bits.push((format!("${}$", f.tex), p.marks, false)),
+            Segment::Text(t) => {
+                let t = if dollars {
+                    t.replace('$', "\\$")
+                } else {
+                    t.clone()
+                };
+                let core = t.trim();
+                let lead = t.len() - t.trim_start().len();
+                let tail = lead + core.len();
+                for (bit, blank) in [(&t[..lead], true), (core, false), (&t[tail..], true)] {
+                    if !bit.is_empty() {
+                        bits.push((bit.to_string(), p.marks, blank));
+                    }
+                }
+            }
+        }
+    }
+    let word = |b: &&(String, Marks, bool)| !b.2;
+    let mut stack = MarkStack::default();
+    for (i, (text, marks, blank)) in bits.iter().enumerate() {
+        let marks = if *blank {
+            let before = bits[..i].iter().rev().find(word).map(|b| b.1);
+            let after = bits[i..].iter().find(word).map(|b| b.1);
+            before.unwrap_or_default().and(after.unwrap_or_default())
+        } else {
+            *marks
+        };
+        stack.switch(marks);
+        stack.out.push_str(text);
+    }
+    stack.switch(Marks::default());
+    stack.out
+}
+
+/// A label in Markdown: its plain lines up to the first list joined in one, and
+/// the rest, if any, as lines to nest under it.
+fn markdown_label(n: &Node) -> (String, Vec<String>) {
+    let dollars = !content::formulas(&n.text).is_empty();
+    let lines = content::pieces(n);
+    let signs = rich::list_signs(lines.iter().map(|(kind, _)| *kind));
+    let mut head: Vec<String> = vec![];
+    let mut rest: Vec<String> = vec![];
+    let mut before = ListKind::None;
+    for ((kind, pieces), sign) in lines.iter().zip(signs) {
+        let line = markdown_line(pieces, dollars);
+        match kind {
+            ListKind::Bullet => rest.push(format!("* {line}")),
+            ListKind::Number => rest.push(format!("{} {line}", sign.unwrap_or_default())),
+            ListKind::None if rest.is_empty() => head.push(line),
+            ListKind::None => {
+                // A blank line keeps it out of the item above.
+                if before != ListKind::None {
+                    rest.push(String::new());
+                }
+                rest.push(line);
+            }
+        }
+        before = *kind;
+    }
+    (head.join(" "), rest)
 }
 
 /// Markdown outline: the root becomes a heading, descendants nested bullets.
+/// A list inside a label nests one level deeper.
 pub fn to_markdown(map: &MindMap) -> String {
     let mut out = String::new();
     map.visit_depth_first(|n, d| {
-        let label = if n.text.is_empty() && n.image.is_some() {
-            "(image)".to_string()
+        let (mut head, mut rest) = markdown_label(n);
+        if n.text.is_empty() && n.image.is_some() {
+            head = "(image)".to_string();
+        } else if head.is_empty() && !rest.is_empty() {
+            // The outline needs something to hang the rest on.
+            let first = rest.remove(0);
+            head = match first.split_once(' ') {
+                Some((_, item)) => item.to_string(),
+                None => first,
+            };
+        }
+        let indent = if d == 0 {
+            let _ = writeln!(out, "# {head}\n");
+            String::new()
         } else {
-            markdown_label(&n.text)
+            let _ = writeln!(out, "{}* {head}", "  ".repeat(d - 1));
+            "  ".repeat(d)
         };
-        if d == 0 {
-            let _ = writeln!(out, "# {label}\n");
-        } else {
-            let _ = writeln!(out, "{}* {label}", "  ".repeat(d - 1));
+        for line in &rest {
+            if line.is_empty() {
+                out.push('\n');
+            } else {
+                let _ = writeln!(out, "{indent}{line}");
+            }
+        }
+        if d == 0 && !rest.is_empty() {
+            out.push('\n');
         }
     });
     out

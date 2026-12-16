@@ -1,5 +1,6 @@
 use crate::content;
 use crate::formula::FormulaRender;
+use crate::rich::{ListKind, Span};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -140,6 +141,22 @@ pub struct Node {
     pub collapsed: bool,
     pub bold: bool,
     pub italic: bool,
+    /// Older files lack these two.
+    #[serde(default)]
+    pub underline: bool,
+    #[serde(default)]
+    pub strike: bool,
+    /// Marks on parts of the text, on top of the four above that hold for all
+    /// of it. Older files lack them.
+    #[serde(default)]
+    pub spans: Vec<Span>,
+    /// How each line of the text starts; missing ones are plain. Older files
+    /// lack them.
+    #[serde(default)]
+    pub lists: Vec<ListKind>,
+    /// Hex colour behind the text. None, as in older files, leaves it bare.
+    #[serde(default)]
+    pub background: Option<String>,
     pub font_size: f32,
     /// Font name from the catalogue in `fonts`. Older files lack it.
     #[serde(default = "default_font")]
@@ -169,6 +186,11 @@ impl Node {
             collapsed: false,
             bold: false,
             italic: false,
+            underline: false,
+            strike: false,
+            spans: vec![],
+            lists: vec![],
+            background: None,
             font_size: 20.0,
             font: default_font(),
             image: None,
@@ -338,10 +360,26 @@ impl MindMap {
         Some(new)
     }
 
+    /// Gives a node a plain text. Marks on single words and lists belonged to
+    /// the old text, so they go with it.
     pub fn set_text(&mut self, id: NodeId, text: &str) -> bool {
         self.nodes
             .get_mut(&id)
-            .map(|n| n.text = text.to_string())
+            .map(|n| {
+                if n.text != text {
+                    n.text = text.to_string();
+                    n.spans.clear();
+                    n.lists.clear();
+                }
+            })
+            .is_some()
+    }
+
+    /// Gives a node a formatted text.
+    pub fn set_rich_text(&mut self, id: NodeId, lines: &[crate::rich::Line]) -> bool {
+        self.nodes
+            .get_mut(&id)
+            .map(|n| crate::rich::set_lines(n, lines))
             .is_some()
     }
 

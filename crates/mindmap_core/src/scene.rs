@@ -2,7 +2,7 @@
 //! The frontend (or the SVG exporter) only draws it.
 use crate::content::Run;
 use crate::geom::{Pt, Rect};
-use crate::layout::{image_pad, layout, place_runs};
+use crate::layout::{image_pad, label_rect, layout, place_runs, text_baseline};
 use crate::links::link_geometry;
 use crate::model::{BranchStyle, LinkArrow, LinkStyle, MindMap, NodeId, Shape, Side, LINK_GREY};
 use crate::organic;
@@ -21,6 +21,10 @@ pub struct SceneNode {
     pub font: String,
     pub bold: bool,
     pub italic: bool,
+    #[serde(default)]
+    pub underline: bool,
+    #[serde(default)]
+    pub strike: bool,
     pub collapsed: bool,
     pub has_children: bool,
     /// Smooth SVG path of the marker frame, relative to the node centre.
@@ -36,10 +40,53 @@ pub struct SceneNode {
     /// The picture this node shows, with the rectangle it fills (absolute).
     #[serde(default)]
     pub image: Option<SceneImage>,
-    /// Text and formulas one by one, already placed. Only for a label that
-    /// holds formulas: when not empty, it is drawn instead of `text`.
+    /// Colour behind the text, with the area it fills (absolute).
+    #[serde(default)]
+    pub background: Option<SceneBackground>,
+    /// Text and formulas one by one, already placed. Only for a label with
+    /// formulas, mixed styles or lists: when not empty, it is drawn instead of
+    /// `text`.
     #[serde(default)]
     pub runs: Vec<Run>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SceneBackground {
+    pub rect: Rect,
+    pub color: String,
+    /// Colour of the text on it, whatever the mode of the map.
+    pub text_color: String,
+}
+
+/// Text colours for a light and for a dark ground.
+pub const INK_DARK: &str = "#333333";
+pub const INK_LIGHT: &str = "#eceff4";
+
+/// The text colour that reads better on a `#rrggbb` ground.
+fn ink_on(ground: &str) -> &'static str {
+    let luminance = |hex: &str| -> f32 {
+        let channel = |i: usize| {
+            let byte = hex
+                .get(i..i + 2)
+                .and_then(|h| u8::from_str_radix(h, 16).ok());
+            let c = byte.unwrap_or(255) as f32 / 255.0;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)
+    };
+    let contrast = |ink: &str| {
+        let (a, b) = (luminance(ground), luminance(ink));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    };
+    if contrast(INK_DARK) >= contrast(INK_LIGHT) {
+        INK_DARK
+    } else {
+        INK_LIGHT
+    }
 }
 
 /// A picture ready to draw. The bytes are fetched separately by asset id, so
@@ -158,6 +205,8 @@ pub fn build_scene(map: &MindMap) -> Scene {
             font: crate::fonts::resolve(&n.font).name.to_string(),
             bold: n.bold,
             italic: n.italic,
+            underline: n.underline,
+            strike: n.strike,
             collapsed: n.collapsed,
             has_children: !n.children.is_empty(),
             frame: if n.shape == Shape::Marker {
@@ -165,15 +214,7 @@ pub fn build_scene(map: &MindMap) -> Scene {
             } else {
                 String::new()
             },
-            text_baseline: if image.is_some() {
-                // The text is a caption under the picture.
-                r.bottom() - image_pad(framed_node) - n.font_size * 0.3
-            } else if n.shape == Shape::None {
-                r.bottom() - 12.0
-            } else {
-                let extra = (n.text.lines().count().max(1) as f32 - 1.0) * n.font_size * 1.25 / 2.0;
-                r.cy + n.font_size * 0.35 + extra
-            },
+            text_baseline: text_baseline(map, n, &r),
             shape_path: match n.shape {
                 Shape::Cloud => Some(organic::cloud_path(r.w, r.h, seed)),
                 Shape::Bubble => Some(organic::bubble_path(r.w, r.h)),
@@ -182,6 +223,13 @@ pub fn build_scene(map: &MindMap) -> Scene {
             central: n.parent.is_none(),
             side: n.side,
             image,
+            background: n.background.as_ref().and_then(|c| {
+                Some(SceneBackground {
+                    rect: label_rect(map, n, &r)?,
+                    color: c.clone(),
+                    text_color: ink_on(c).to_string(),
+                })
+            }),
             runs: place_runs(map, n, &r),
         });
         if n.collapsed {

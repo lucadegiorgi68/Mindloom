@@ -12,6 +12,12 @@ const TREE_GAP: f32 = 140.0;
 const CAPTION_GAP: f32 = 6.0;
 /// Space a label without a frame keeps from its underline.
 const UNDERLINE_GAP: f32 = 8.0;
+/// Distance between the lines of a plain label, as a fraction of the size.
+const LINE_PITCH: f32 = 1.25;
+/// Air the background leaves around the text, and above the underline.
+const BACKGROUND_PAD_X: f32 = 6.0;
+const BACKGROUND_PAD_Y: f32 = 2.0;
+const UNDERLINE_CLEAR: f32 = 4.0;
 
 /// Padding around the picture of an image node.
 pub fn image_pad(framed: bool) -> f32 {
@@ -40,21 +46,69 @@ fn label_size(n: &Node, block: Option<&Block>) -> (f32, f32) {
     (longest, lines * n.font_size * 1.3)
 }
 
-/// The label of a node with formulas, placed inside the node's rectangle.
-/// Empty for a plain text label.
+/// Baseline of the last line of a plain label, in the node's rectangle.
+pub fn text_baseline(map: &MindMap, n: &Node, r: &Rect) -> f32 {
+    let framed = n.shape != crate::model::Shape::None;
+    if map.node_image_size(n.id).is_some() {
+        // The text is a caption under the picture.
+        r.bottom() - image_pad(framed) - n.font_size * 0.3
+    } else if framed {
+        let extra = (n.text.lines().count().max(1) as f32 - 1.0) * n.font_size * LINE_PITCH / 2.0;
+        r.cy + n.font_size * 0.35 + extra
+    } else {
+        r.bottom() - 12.0
+    }
+}
+
+/// The area behind the text of a node, for its background: as big as the
+/// content plus a little air. None without text.
+pub fn label_rect(map: &MindMap, n: &Node, r: &Rect) -> Option<Rect> {
+    if n.text.trim().is_empty() {
+        return None;
+    }
+    let block = content::block(map, n);
+    let (w, h) = label_size(n, block.as_ref());
+    let (top, bottom) = if block.is_some() {
+        let top = block_top(map, n, r, h);
+        (top, top + h)
+    } else {
+        let last = text_baseline(map, n, r);
+        let first = last - (n.text.lines().count() as f32 - 1.0) * n.font_size * LINE_PITCH;
+        (first - n.font_size * 0.95, last + n.font_size * 0.35)
+    };
+    let mut bottom = bottom + BACKGROUND_PAD_Y;
+    if n.shape == crate::model::Shape::None && map.node_image_size(n.id).is_none() {
+        // Never over the underline the label sits on.
+        bottom = bottom.min(r.bottom() - UNDERLINE_CLEAR);
+    }
+    let top = top - BACKGROUND_PAD_Y;
+    Some(Rect {
+        cx: r.cx,
+        cy: (top + bottom) / 2.0,
+        w: w + BACKGROUND_PAD_X * 2.0,
+        h: bottom - top,
+    })
+}
+
+/// The label of a node with formulas, mixed styles or lists, placed inside the
+/// node's rectangle. Empty for a plain text label.
 pub fn place_runs(map: &MindMap, n: &Node, r: &Rect) -> Vec<content::Run> {
     let Some(block) = content::block(map, n) else {
         return vec![];
     };
-    let framed = n.shape != crate::model::Shape::None;
-    let top = if map.node_image_size(n.id).is_some() {
-        r.bottom() - image_pad(framed) - block.height
-    } else if framed {
-        r.cy - block.height / 2.0
-    } else {
-        r.bottom() - UNDERLINE_GAP - block.height
-    };
+    let top = block_top(map, n, r, block.height);
     block.place(r.cx, top)
+}
+
+fn block_top(map: &MindMap, n: &Node, r: &Rect, height: f32) -> f32 {
+    let framed = n.shape != crate::model::Shape::None;
+    if map.node_image_size(n.id).is_some() {
+        r.bottom() - image_pad(framed) - height
+    } else if framed {
+        r.cy - height / 2.0
+    } else {
+        r.bottom() - UNDERLINE_GAP - height
+    }
 }
 
 pub fn layout(map: &MindMap) -> BTreeMap<NodeId, Rect> {

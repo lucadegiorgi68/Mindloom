@@ -10,6 +10,7 @@ pub mod layout;
 pub mod links;
 pub mod model;
 pub mod organic;
+pub mod rich;
 pub mod scene;
 
 pub use formula::FormulaRender;

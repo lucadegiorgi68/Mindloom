@@ -32,6 +32,7 @@ button.on { background: rgba(26, 140, 255, 0.2); color: var(--accent); }
 .fold circle { fill: var(--bar); stroke: var(--accent); stroke-width: 1.5; }
 .fold text { fill: var(--accent) !important; font-size: 12px; }
 #formatbar { position: fixed; bottom: 46px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex;
+  flex-wrap: wrap; justify-content: center; width: max-content; max-width: calc(100vw - 20px);
   gap: 4px; align-items: center; padding: 6px 8px; background: var(--bar); border: 1px solid var(--line);
   border-radius: 14px; box-shadow: var(--shadow); }
 #swatches { display: flex; gap: 4px; padding-right: 6px; }
@@ -39,9 +40,31 @@ button.on { background: rgba(26, 140, 255, 0.2); color: var(--accent); }
   outline: 1px solid var(--line); }
 #swatches i:hover { transform: scale(1.15); }
 #f-color { width: 30px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
-#editor { position: fixed; z-index: 8; resize: none; border: 2px solid var(--accent); border-radius: 10px;
+#editor { position: fixed; z-index: 8; border: 2px solid var(--accent); border-radius: 10px;
   background: var(--bar); color: var(--fg); font-family: inherit; text-align: center; outline: none;
-  padding: 2px 6px; overflow: hidden; box-shadow: var(--shadow); }
+  padding: 4px 10px; box-shadow: var(--shadow); line-height: 1.35; width: max-content; min-width: 4em;
+  max-width: calc(100vw - 20px); white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
+/* List items of the editor. Lines without a number start the count again. */
+#editor { counter-reset: item; }
+#editor > div:not([data-list=Number]) { counter-reset: item; }
+#editor > [data-list=Bullet], #editor > [data-list=Number] { text-align: left; padding-left: 1.5em; position: relative; }
+#editor > [data-list]::before { position: absolute; left: 0; width: 1.1em; text-align: right; }
+#editor > [data-list=Bullet]::before { content: "\2022"; }
+#editor > [data-list=Number] { counter-increment: item; }
+#editor > [data-list=Number]::before { content: counter(item) "."; }
+button.ico { padding: 6px 8px; }
+button.ico svg { display: block; width: 20px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; }
+button.ico .dots { stroke-width: 3.4; }
+button.ico text { fill: currentColor; stroke: none; font-size: 8px; font-weight: 700; }
+#bgpick { position: fixed; z-index: 6; transform: translateX(-50%); display: flex; gap: 6px; align-items: center;
+  padding: 6px 8px; background: var(--bar); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
+#bg-swatches { display: flex; gap: 4px; }
+#bg-swatches i { width: 22px; height: 22px; border-radius: 6px; cursor: pointer; border: 2px solid var(--bar);
+  outline: 1px solid var(--line); }
+#bg-swatches i:hover { transform: scale(1.15); }
+#bg-swatches i.on { outline: 2px solid var(--accent); }
+#bg-color { width: 30px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
 #toast { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); background: #c0392b; color: #fff;
   padding: 8px 14px; border-radius: 10px; z-index: 9; font-size: 13px; box-shadow: var(--shadow); }
 #help { position: fixed; bottom: 12px; left: 0; right: 0; text-align: center; font-size: 12px; color: var(--muted);

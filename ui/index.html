@@ -62,8 +62,19 @@
   <button id="f-image" title="Put a picture in this node">Image</button>
   <button id="f-bold" title="Bold"><b>B</b></button>
   <button id="f-italic" title="Italic"><i>I</i></button>
+  <button id="f-underline" title="Underline"><u>U</u></button>
+  <button id="f-strike" title="Strikethrough"><s>S</s></button>
+  <button id="f-bullet" class="ico" title="Bulleted list"><svg viewBox="0 0 20 16"><path d="M8 3 H18 M8 8 H18 M8 13 H18"/><path class="dots" d="M3 3 H3 M3 8 H3 M3 13 H3"/></svg></button>
+  <button id="f-number" class="ico" title="Numbered list"><svg viewBox="0 0 20 16"><path d="M9 3 H18 M9 13 H18"/><text x="1" y="6">1</text><text x="1" y="16">2</text></svg></button>
+  <button id="f-background" title="Colour behind the text">Background</button>
   <button id="f-smaller" title="Smaller text">A-</button>
   <button id="f-bigger" title="Larger text">A+</button>
+</div>
+
+<div id="bgpick" hidden>
+  <button id="bg-none" title="No background">None</button>
+  <div id="bg-swatches"></div>
+  <input type="color" id="bg-color" title="Custom background colour">
 </div>
 
 <div id="linkbar" hidden>
@@ -99,9 +110,15 @@
   <div class="pc-hint">N node &nbsp; F free image &nbsp; Esc cancel</div>
 </div>
 
-<textarea id="editor" hidden rows="1" spellcheck="false"></textarea>
+<div id="editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Text of the node" hidden spellcheck="false"></div>
 <div id="mathbar" hidden>
   <div class="mb-row">
+    <button data-mark="bold" title="Bold (Ctrl+B)"><b>B</b></button>
+    <button data-mark="italic" title="Italic (Ctrl+I)"><i>I</i></button>
+    <button data-mark="underline" title="Underline (Ctrl+U)"><u>U</u></button>
+    <button data-mark="strikeThrough" title="Strikethrough"><s>S</s></button>
+    <button data-list="Bullet" class="ico" title="Bulleted list"><svg viewBox="0 0 20 16"><path d="M8 3 H18 M8 8 H18 M8 13 H18"/><path class="dots" d="M3 3 H3 M3 8 H3 M3 13 H3"/></svg></button>
+    <button data-list="Number" class="ico" title="Numbered list"><svg viewBox="0 0 20 16"><path d="M9 3 H18 M9 13 H18"/><text x="1" y="6">1</text><text x="1" y="16">2</text></svg></button>
     <button id="m-formula" title="Write a mathematical formula, in LaTeX">Formula</button>
     <button id="m-reaction" title="Write a chemical reaction, for example 2H2 + O2 -> 2H2O">Reaction</button>
   </div>
@@ -110,7 +127,7 @@
 <div id="toast" hidden></div>
 <input type="file" id="file-input" hidden>
 <input type="file" id="img-input" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" hidden>
-<div id="help">Tab: add branch &nbsp; Enter: sibling &nbsp; C: second central idea &nbsp; F2 or double click: edit, with formulas and reactions &nbsp; Drag: move &nbsp; Shift+drop on a node: re-parent &nbsp; L: link two nodes &nbsp; I: picture node &nbsp; Shift+I: free picture, or paste or drop an image &nbsp; Drag a corner dot to resize a picture &nbsp; Wheel: zoom &nbsp; Drag background: pan &nbsp; Select a link: drag its dot to bend, drag an end onto another node to reattach</div>
+<div id="help">Tab: add branch &nbsp; Enter: sibling &nbsp; C: second central idea &nbsp; F2 or double click: edit, with formatting, lists and formulas &nbsp; Drag: move &nbsp; Shift+drop on a node: re-parent &nbsp; L: link two nodes &nbsp; I: picture node &nbsp; Shift+I: free picture, or paste or drop an image &nbsp; Drag a corner dot to resize a picture &nbsp; Wheel: zoom &nbsp; Drag background: pan &nbsp; Select a link: drag its dot to bend, drag an end onto another node to reattach</div>
 <script src="app.js"></script>
 </body>
 </html>

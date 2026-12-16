@@ -36,12 +36,13 @@ Fatto:
 * Immagini: come nodo (con didascalia) o libere sul canvas, ridimensionamento, incolla, trascina, salvataggio, export SVG.
 * Misura reale del testo con le larghezze dei font (`font_metrics.rs`, generato da `tools/font_metrics.html`).
 * Formule matematiche e reazioni chimiche: LaTeX tra `\(` e `\)` nel testo del nodo, resa con MathJax 3.2.2 e mhchem inclusi in locale, anteprima dal vivo con i pulsanti Formula e Reaction, SVG controllato in Rust e salvato nel file, export SVG, Markdown (`$...$`) e OPML. Le molecole strutturali sono fuori ambito.
+* Colore di sfondo del testo di un nodo: dalla barra formato, tinte tenui o colore libero, con opzione nessuno. Il testo diventa scuro o chiaro per restare leggibile.
+* Formattazione del testo: grassetto, corsivo, sottolineato e barrato anche su singole parole, elenchi puntati e numerati (un livello). Il testo resta semplice in `Node::text`; la formattazione sta accanto, in `spans` e `lists` (vedi `rich.rs`). L'editor è un elemento `contenteditable` con un `div` per riga.
 
 Prossimo:
 
-* Colore di sfondo del testo di un nodo: scelta dalla barra formato con opzione nessuno (predefinita), segue la dimensione del contenuto, salvato nel file e incluso nell'export SVG.
 * Stili di ramo oltre rastremato, punteggiato e dritto, più punti di controllo.
-* Sottolineatura, allineamento, note, spunte attività, etichette sui rami.
+* Allineamento, note, spunte attività, etichette sui rami.
 * Temi, cursore spessore ramo, ombre, sfondo, auto focus.
 
 Più avanti: export PNG e PDF, template, cartelle.
@@ -56,6 +57,6 @@ Non previsto per ora: task board, whiteboard, idee con AI, collaborazione.
 ## Come riprendere
 
 1. Apri la cartella del progetto con Claude. `CLAUDE.md` viene letto da solo e importa piano, specifica e questo file.
-2. Esegui `cargo test` e controlla che i 109 test passino, oppure guarda la CI su GitHub.
+2. Esegui `cargo test` e controlla che i 126 test passino, oppure guarda la CI su GitHub.
 3. Avvia il dev server e apri la UI nel browser.
-4. Parti dal primo punto di "Prossimo", il colore di sfondo del testo. La dimensione del contenuto, formule comprese, è già calcolata in `layout.rs` e `content.rs`.
+4. Parti dal primo punto di "Prossimo", gli stili di ramo e i punti di controllo.
