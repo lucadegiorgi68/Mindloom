@@ -1,6 +1,9 @@
 //! Import and export for Mindloom maps.
 mod fontdata;
-use mindmap_core::{build_scene, scene::Scene, BranchStyle, ImageAsset, LinkStyle, MindMap, Shape};
+use mindmap_core::content::{self, Run, Segment};
+use mindmap_core::{
+    build_scene, scene::Scene, BranchStyle, FormulaRender, ImageAsset, LinkStyle, MindMap, Shape,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -19,6 +22,7 @@ pub fn to_json(map: &MindMap) -> String {
     // cheap: the picture bytes are shared, not copied.
     let mut map = map.clone();
     map.prune_assets();
+    map.prune_formulas();
     serde_json::to_string_pretty(&FileEnvelope {
         format: "mindloom".into(),
         version: FILE_VERSION,
@@ -40,6 +44,7 @@ pub fn from_json(s: &str) -> Result<MindMap, String> {
     }
     let mut map = env.map;
     map.ensure_asset_keys();
+    map.check_formulas();
     Ok(map)
 }
 
@@ -69,13 +74,13 @@ fn path_d(pts: &[mindmap_core::Pt], ox: f32, oy: f32, close: bool) -> String {
 
 /// Self contained SVG of the whole map.
 pub fn to_svg(map: &MindMap) -> String {
-    scene_to_svg_with(&build_scene(map), &map.assets)
+    scene_to_svg_with(&build_scene(map), &map.assets, &map.formulas)
 }
 
-/// Like `scene_to_svg_with`, for a scene whose pictures are not at hand: they
-/// are left out.
+/// Like `scene_to_svg_with`, for a scene whose pictures and formulas are not at
+/// hand: they are left out.
 pub fn scene_to_svg(scene: &Scene) -> String {
-    scene_to_svg_with(scene, &BTreeMap::new())
+    scene_to_svg_with(scene, &BTreeMap::new(), &BTreeMap::new())
 }
 
 /// One embedded picture, as an SVG element. Empty if the asset is unknown.
@@ -89,7 +94,11 @@ fn image_tag(assets: &BTreeMap<u64, ImageAsset>, asset: u64, r: &mindmap_core::R
     }
 }
 
-pub fn scene_to_svg_with(scene: &Scene, assets: &BTreeMap<u64, ImageAsset>) -> String {
+pub fn scene_to_svg_with(
+    scene: &Scene,
+    assets: &BTreeMap<u64, ImageAsset>,
+    formulas: &BTreeMap<String, FormulaRender>,
+) -> String {
     let pad = 60.0;
     let b = scene.bounds;
     let (bg, fg) = if scene.dark_mode {
@@ -192,17 +201,42 @@ pub fn scene_to_svg_with(scene: &Scene, assets: &BTreeMap<u64, ImageAsset>) -> S
         if let Some(img) = &n.image {
             s.push_str(&image_tag(assets, img.asset, &img.rect));
         }
-        let lines: Vec<&str> = n.text.lines().collect();
-        for (i, line) in lines.iter().enumerate() {
-            let y = n.text_baseline - (lines.len() - 1 - i) as f32 * n.font_size * 1.25;
+        let mut label = |x: f32, y: f32, anchor: &str, line: &str| {
             let _ = write!(
                 s,
-                "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" font-family=\"{}\" font-size=\"{:.0}\" fill=\"{}\" font-weight=\"{}\" font-style=\"{}\">{}</text>",
-                r.cx, y, esc(&n.font_stack), n.font_size, fg,
+                "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"{}\" font-family=\"{}\" font-size=\"{:.0}\" fill=\"{}\" font-weight=\"{}\" font-style=\"{}\">{}</text>",
+                x, y, anchor, esc(&n.font_stack), n.font_size, fg,
                 if n.bold { "700" } else { "400" },
                 if n.italic { "italic" } else { "normal" },
                 esc(line)
             );
+        };
+        if n.runs.is_empty() {
+            let lines: Vec<&str> = n.text.lines().collect();
+            for (i, line) in lines.iter().enumerate() {
+                let y = n.text_baseline - (lines.len() - 1 - i) as f32 * n.font_size * 1.25;
+                label(r.cx, y, "middle", line);
+            }
+            continue;
+        }
+        for run in &n.runs {
+            if let Run::Text { x, y, text } = run {
+                label(*x, *y, "start", text);
+            }
+        }
+        for run in &n.runs {
+            let Run::Formula { x, y, scale, key } = run else {
+                continue;
+            };
+            if let Some(f) = formulas.get(key) {
+                // The colour is written out: not every viewer follows
+                // `currentColor`.
+                let _ = write!(
+                    s,
+                    "<g transform=\"translate({x:.2} {y:.2}) scale({scale:.5})\">{}</g>",
+                    f.body.replace("currentColor", fg)
+                );
+            }
         }
     }
     s.push_str("</svg>");
@@ -247,6 +281,26 @@ fn font_faces(scene: &Scene) -> String {
     }
 }
 
+/// A label as one line of Markdown. Formulas become `$...$`, the form most
+/// Markdown readers typeset, and then a dollar of the text is escaped.
+fn markdown_label(text: &str) -> String {
+    if content::formulas(text).is_empty() {
+        return text.replace('\n', " ");
+    }
+    let lines: Vec<String> = content::parse(text)
+        .iter()
+        .map(|line| {
+            line.iter()
+                .map(|s| match s {
+                    Segment::Text(t) => t.replace('$', "\\$"),
+                    Segment::Formula(f) => format!("${}$", f.tex),
+                })
+                .collect()
+        })
+        .collect();
+    lines.join(" ")
+}
+
 /// Markdown outline: the root becomes a heading, descendants nested bullets.
 pub fn to_markdown(map: &MindMap) -> String {
     let mut out = String::new();
@@ -254,7 +308,7 @@ pub fn to_markdown(map: &MindMap) -> String {
         let label = if n.text.is_empty() && n.image.is_some() {
             "(image)".to_string()
         } else {
-            n.text.replace('\n', " ")
+            markdown_label(&n.text)
         };
         if d == 0 {
             let _ = writeln!(out, "# {label}\n");

@@ -1,5 +1,6 @@
+use crate::content::{self, Block};
 use crate::geom::Rect;
-use crate::model::{MindMap, NodeId, Side, IMAGE_PAD_FRAMED, IMAGE_PAD_PLAIN};
+use crate::model::{MindMap, Node, NodeId, Side, IMAGE_PAD_FRAMED, IMAGE_PAD_PLAIN};
 use std::collections::BTreeMap;
 
 const H_GAP: f32 = 70.0;
@@ -7,14 +8,10 @@ const V_GAP: f32 = 14.0;
 /// Empty space between the trees of two central ideas.
 const TREE_GAP: f32 = 140.0;
 
-/// Room a caption needs under a picture: its lines plus a small gap.
-pub fn caption_height(text: &str, font_size: f32) -> f32 {
-    if text.is_empty() {
-        0.0
-    } else {
-        text.lines().count().max(1) as f32 * font_size * 1.3 + 6.0
-    }
-}
+/// Gap between a picture and its caption.
+const CAPTION_GAP: f32 = 6.0;
+/// Space a label without a frame keeps from its underline.
+const UNDERLINE_GAP: f32 = 8.0;
 
 /// Padding around the picture of an image node.
 pub fn image_pad(framed: bool) -> f32 {
@@ -28,37 +25,58 @@ pub fn image_pad(framed: bool) -> f32 {
 /// Headroom over the summed glyph widths, for kerning and rounding.
 const TEXT_SLACK: f32 = 1.02;
 
-/// Size of a label: its longest line and its line count, plus padding.
-pub fn text_size(text: &str, font: &str, bold: bool, font_size: f32, framed: bool) -> (f32, f32) {
-    let longest = text
+/// Size of the label of a node, without padding.
+fn label_size(n: &Node, block: Option<&Block>) -> (f32, f32) {
+    if let Some(b) = block {
+        return (b.width * TEXT_SLACK, b.height);
+    }
+    let longest = n
+        .text
         .lines()
-        .map(|l| crate::fonts::text_width(l, font, bold, font_size) * TEXT_SLACK)
+        .map(|l| crate::fonts::text_width(l, &n.font, n.bold, n.font_size) * TEXT_SLACK)
         // An empty label still needs something to click on.
-        .fold(font_size, f32::max);
-    let pad = if framed { 36.0 } else { 14.0 };
-    let lines = text.lines().count().max(1) as f32;
-    (longest + pad, lines * font_size * 1.3 + pad * 0.8)
+        .fold(n.font_size, f32::max);
+    let lines = n.text.lines().count().max(1) as f32;
+    (longest, lines * n.font_size * 1.3)
+}
+
+/// The label of a node with formulas, placed inside the node's rectangle.
+/// Empty for a plain text label.
+pub fn place_runs(map: &MindMap, n: &Node, r: &Rect) -> Vec<content::Run> {
+    let Some(block) = content::block(map, n) else {
+        return vec![];
+    };
+    let framed = n.shape != crate::model::Shape::None;
+    let top = if map.node_image_size(n.id).is_some() {
+        r.bottom() - image_pad(framed) - block.height
+    } else if framed {
+        r.cy - block.height / 2.0
+    } else {
+        r.bottom() - UNDERLINE_GAP - block.height
+    };
+    block.place(r.cx, top)
 }
 
 pub fn layout(map: &MindMap) -> BTreeMap<NodeId, Rect> {
     let mut sizes = BTreeMap::new();
     for (id, n) in &map.nodes {
         let framed = n.shape != crate::model::Shape::None;
+        let (lw, lh) = label_size(n, content::block(map, n).as_ref());
         let size = match map.node_image_size(*id) {
             // A picture node is the picture with its text, if any, as a caption.
             Some((iw, ih)) => {
-                let pad = image_pad(framed);
-                let tw = if n.text.is_empty() {
-                    0.0
+                let pad = image_pad(framed) * 2.0;
+                if n.text.is_empty() {
+                    (iw + pad, ih + pad)
                 } else {
-                    text_size(&n.text, &n.font, n.bold, n.font_size, false).0
-                };
-                (
-                    iw.max(tw) + pad * 2.0,
-                    ih + caption_height(&n.text, n.font_size) + pad * 2.0,
-                )
+                    // Some air beside a caption wider than its picture.
+                    (iw.max(lw + 14.0) + pad, ih + CAPTION_GAP + lh + pad)
+                }
             }
-            None => text_size(&n.text, &n.font, n.bold, n.font_size, framed),
+            None => {
+                let pad = if framed { 36.0 } else { 14.0 };
+                (lw + pad, lh + pad * 0.8)
+            }
         };
         sizes.insert(*id, size);
     }

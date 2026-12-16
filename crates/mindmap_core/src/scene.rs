@@ -1,7 +1,8 @@
 //! A Scene is everything the renderer needs, already laid out and shaped.
 //! The frontend (or the SVG exporter) only draws it.
+use crate::content::Run;
 use crate::geom::{Pt, Rect};
-use crate::layout::{image_pad, layout};
+use crate::layout::{image_pad, layout, place_runs};
 use crate::links::link_geometry;
 use crate::model::{BranchStyle, LinkArrow, LinkStyle, MindMap, NodeId, Shape, Side, LINK_GREY};
 use crate::organic;
@@ -35,6 +36,10 @@ pub struct SceneNode {
     /// The picture this node shows, with the rectangle it fills (absolute).
     #[serde(default)]
     pub image: Option<SceneImage>,
+    /// Text and formulas one by one, already placed. Only for a label that
+    /// holds formulas: when not empty, it is drawn instead of `text`.
+    #[serde(default)]
+    pub runs: Vec<Run>,
 }
 
 /// A picture ready to draw. The bytes are fetched separately by asset id, so
@@ -177,6 +182,7 @@ pub fn build_scene(map: &MindMap) -> Scene {
             central: n.parent.is_none(),
             side: n.side,
             image,
+            runs: place_runs(map, n, &r),
         });
         if n.collapsed {
             return;

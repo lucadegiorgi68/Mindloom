@@ -168,3 +168,70 @@ fn markdown_names_picture_only_nodes() {
     m.add_image_child(1, a, None).unwrap();
     assert!(to_markdown(&m).contains("* (image)"));
 }
+
+// ---------- Formulas ----------
+
+const DRAWING: &str = "<svg viewBox=\"0 -700 1500 900\"><g fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"0\"><path d=\"M1 2Z\"/></g></svg>";
+
+fn with_formulas() -> MindMap {
+    let mut m = MindMap::new("Chimica");
+    m.add_child(1, r"Acqua: \(\ce{2H2 + O2 -> 2H2O}\)").unwrap();
+    m.add_child(1, r"\(a < b\)").unwrap();
+    for f in m.missing_formulas() {
+        assert!(m.add_formula(&f, DRAWING));
+    }
+    m
+}
+
+#[test]
+fn svg_draws_formulas_in_the_colour_of_the_text() {
+    let mut m = with_formulas();
+    let svg = to_svg(&m);
+    assert_eq!(svg.matches("d=\"M1 2Z\"").count(), 2);
+    assert!(svg.contains("stroke=\"#333333\" stroke-width=\"0\""));
+    assert!(svg.contains(">Acqua: </text>"));
+    assert!(!svg.contains("currentColor") && !svg.contains("\\ce"));
+    m.dark_mode = true;
+    assert!(to_svg(&m).contains("stroke=\"#eceff4\" stroke-width=\"0\""));
+}
+
+#[test]
+fn markdown_writes_formulas_between_dollars() {
+    let mut m = with_formulas();
+    m.add_child(1, r"\(x\) costa 5$").unwrap();
+    m.add_child(1, "da 5$ a 10$").unwrap();
+    let md = to_markdown(&m);
+    assert!(md.contains(r"* Acqua: $\ce{2H2 + O2 -> 2H2O}$"), "{md}");
+    assert!(md.contains(r"* $x$ costa 5\$"), "{md}");
+    assert!(md.contains("* da 5$ a 10$"), "plain labels do not change");
+}
+
+#[test]
+fn opml_keeps_the_source_of_formulas() {
+    let back = from_opml(&to_opml(&with_formulas())).unwrap();
+    let texts: Vec<&str> = back.nodes.values().map(|n| n.text.as_str()).collect();
+    assert!(texts.contains(&r"Acqua: \(\ce{2H2 + O2 -> 2H2O}\)"));
+    assert!(texts.contains(&r"\(a < b\)"));
+    assert_eq!(back.missing_formulas().len(), 2);
+}
+
+#[test]
+fn files_keep_renderings_in_use_and_drop_the_others() {
+    let mut m = with_formulas();
+    let id = m.nodes[&1].children[1];
+    m.set_text(id, "niente");
+    let back = from_json(&to_json(&m)).unwrap();
+    assert_eq!(back.formulas.len(), 1);
+    assert!(back.missing_formulas().is_empty());
+}
+
+#[test]
+fn a_hostile_rendering_in_a_file_is_dropped() {
+    let json = to_json(&with_formulas());
+    let bad = json.replace("<path d=\\\"M1 2Z\\\"/>", "<script>alert(1)</script>");
+    assert_ne!(json, bad);
+    let m = from_json(&bad).unwrap();
+    assert!(m.formulas.is_empty());
+    assert_eq!(m.missing_formulas().len(), 2, "to be rendered again");
+    assert!(!to_svg(&m).contains("<script"));
+}

@@ -1,3 +1,5 @@
+use crate::content;
+use crate::formula::FormulaRender;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -194,6 +196,10 @@ pub struct MindMap {
     /// Pictures placed on the canvas on their own. Older files lack this.
     #[serde(default)]
     pub free_images: Vec<FreeImage>,
+    /// Renderings of the formulas in the labels, by `Formula::key`. Only a
+    /// cache: what is missing is rendered again. Older files lack this.
+    #[serde(default)]
+    pub formulas: BTreeMap<String, FormulaRender>,
 }
 
 pub fn clamp_image_width(w: f32) -> f32 {
@@ -226,6 +232,7 @@ impl MindMap {
             extra_roots: vec![],
             assets: BTreeMap::new(),
             free_images: vec![],
+            formulas: BTreeMap::new(),
         }
     }
 
@@ -691,6 +698,51 @@ impl MindMap {
             .chain(self.free_images.iter().map(|f| f.asset))
             .collect();
         self.assets.retain(|id, _| used.contains(id));
+    }
+
+    // ---------- Formulas ----------
+
+    /// Keeps a rendering, given as SVG, for a formula. Refuses anything that
+    /// is not a plain drawing.
+    pub fn add_formula(&mut self, formula: &content::Formula, svg: &str) -> bool {
+        match FormulaRender::from_svg(svg) {
+            Some(r) => {
+                self.formulas.insert(formula.key(), r);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Formulas in the labels that have no rendering yet, each one once.
+    pub fn missing_formulas(&self) -> Vec<content::Formula> {
+        let mut out: Vec<content::Formula> = vec![];
+        for f in self.nodes.values().flat_map(|n| content::formulas(&n.text)) {
+            if !self.formulas.contains_key(&f.key()) && !out.contains(&f) {
+                out.push(f);
+            }
+        }
+        out
+    }
+
+    /// Drops renderings no label uses. Done when saving, like `prune_assets`.
+    pub fn prune_formulas(&mut self) {
+        let used: std::collections::BTreeSet<String> = self
+            .nodes
+            .values()
+            .flat_map(|n| content::formulas(&n.text))
+            .map(|f| f.key())
+            .collect();
+        self.formulas.retain(|key, _| used.contains(key));
+    }
+
+    /// Checks the renderings read from a file and drops the ones that are not
+    /// plain drawings. They are then rendered again from their source.
+    pub fn check_formulas(&mut self) {
+        self.formulas = std::mem::take(&mut self.formulas)
+            .into_iter()
+            .filter_map(|(key, r)| Some((key, r.checked()?)))
+            .collect();
     }
 
     /// Plain text outline, depth first, used by export and tests. Each central
