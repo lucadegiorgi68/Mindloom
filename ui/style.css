@@ -107,3 +107,14 @@ body.dark .ih { fill: #1c1f26; }
 #pastechoice .pc-row button:focus-visible { outline: 2px solid var(--accent); }
 #pastechoice #pc-node { background: rgba(26, 140, 255, 0.15); color: var(--accent); }
 #pastechoice .pc-hint { margin-top: 8px; font-size: 11px; color: var(--muted); }
+#world .formula { color: var(--fg); pointer-events: none; }
+#world .formula text { fill: inherit; }
+#mathbar { position: fixed; z-index: 8; transform: translateX(-50%); padding: 4px; background: var(--bar);
+  border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); max-width: 90vw; }
+.mb-row { display: flex; gap: 2px; justify-content: center; }
+#preview { padding: 8px 10px 6px; border-top: 1px solid var(--line); margin-top: 4px; text-align: center;
+  font-size: 18px; max-height: 40vh; overflow: auto; white-space: pre-wrap; }
+#preview svg { overflow: visible; }
+#preview .bad { color: #c0392b; font-family: "Source Code Pro", Consolas, monospace; font-size: 13px; }
+#preview .why { color: #c0392b; font-size: 12px; }
+body.dark #preview .bad, body.dark #preview .why { color: #ff8a7a; }

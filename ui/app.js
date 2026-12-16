@@ -26,12 +26,19 @@ async function call(cmd, args = {}) {
 }
 
 // Commands run strictly in order, so fast typing can never reorder edits.
+// `args` can be a function, for arguments that take time to prepare: it runs
+// when the turn of the command comes.
 let queue = Promise.resolve();
 function act(cmd, args = {}) {
   const run = async () => {
     try {
-      const st = await call(cmd, args);
-      if (st.scene) { S = st; render(); }
+      const st = await call(cmd, typeof args === 'function' ? await args() : args);
+      if (st.scene) {
+        if (NEW_MAP.includes(cmd)) { formulaBodies.clear(); triedFormulas.clear(); }
+        await fetchFormulas(st);
+        S = st; render();
+        renderMissing();
+      }
       return st;
     } catch (e) {
       toast(String(e.message || e));
@@ -122,13 +129,22 @@ function drawNode(n) {
     else el('rect', { ...box, class: 'imgph', 'data-nimg': n.id }, g);
   }
   if (editing && editing.id === n.id) return; // the editor overlay shows the text
-  const lines = n.text.split('\n');
-  lines.forEach((line, i) => {
-    const t = el('text', { x: r.cx, y: n.text_baseline - (lines.length - 1 - i) * n.font_size * 1.25,
-      'text-anchor': 'middle', 'font-family': n.font_stack, 'font-size': n.font_size, 'font-weight': n.bold ? 700 : 400,
-      'font-style': n.italic ? 'italic' : 'normal' }, g);
+  const label = (x, y, anchor, line) => {
+    const t = el('text', { x, y, 'text-anchor': anchor, 'font-family': n.font_stack, 'font-size': n.font_size,
+      'font-weight': n.bold ? 700 : 400, 'font-style': n.italic ? 'italic' : 'normal' }, g);
     t.textContent = line;
-  });
+  };
+  if (n.runs.length) {
+    for (const run of n.runs) {
+      if (run.kind === 'text') label(run.x, run.y, 'start', run.text);
+      else el('g', { class: 'formula', transform: `translate(${run.x} ${run.y}) scale(${run.scale})` }, g)
+        .innerHTML = formulaBodies.get(run.key) || '';
+    }
+  } else {
+    const lines = n.text.split('\n');
+    lines.forEach((line, i) =>
+      label(r.cx, n.text_baseline - (lines.length - 1 - i) * n.font_size * 1.25, 'middle', line));
+  }
   if (n.collapsed && n.has_children) {
     const left = n.side === 'Left';
     const fx = left ? r.cx - r.w / 2 - 14 : r.cx + r.w / 2 + 14;
@@ -382,6 +398,164 @@ addEventListener('drop', (e) => {
   if (t) addImage(f, 'node', { parent: t.id });
   else addImage(f, 'free', { x: w.x, y: w.y });
 });
+
+// ---------- Formulas ----------
+// Rust finds the formulas in a label, places them and keeps their drawings.
+// Here they are only typeset, with MathJax, and handed over as SVG.
+const NEW_MAP = ['new', 'load_json', 'import_opml'];
+const formulaBodies = new Map(); // key -> drawing, as checked by Rust
+const triedFormulas = new Set(); // keys that could not be rendered
+const typeset = new Map(); // key -> { svg } or { error }
+
+// MathJax is big, so it is loaded by the first formula that needs it.
+let mathLoading = null;
+function loadMath() {
+  if (mathLoading) return mathLoading;
+  window.MathJax = {
+    startup: { typeset: false },
+    tex: { packages: ['base', 'ams', 'boldsymbol', 'cancel', 'color', 'mhchem', 'textmacros', 'unicode', 'upgreek'] },
+    // Each drawing carries its own outlines, so it can be stored on its own.
+    svg: { fontCache: 'none' },
+    options: { enableMenu: false, enableAssistiveMml: false },
+  };
+  mathLoading = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'vendor/mathjax/tex-svg-full.js';
+    s.onload = resolve;
+    s.onerror = () => reject(new Error('Could not load the formula renderer'));
+    document.head.appendChild(s);
+  }).then(() => MathJax.startup.promise);
+  mathLoading.catch(() => { mathLoading = null; });
+  return mathLoading;
+}
+
+async function typesetFormula(f) {
+  if (typeset.has(f.key)) return typeset.get(f.key);
+  await loadMath();
+  let out;
+  try {
+    MathJax.texReset(); // formulas must not depend on the ones before them
+    const svg = MathJax.tex2svg(f.tex, { display: f.display }).querySelector('svg');
+    const bad = svg.querySelector('[data-mjx-error]');
+    // MathJax draws the rules inside tables through its style sheet, which
+    // does not travel with the drawing.
+    for (const l of svg.querySelectorAll('[data-line], [data-frame]')) {
+      l.setAttribute('stroke-width', 70);
+      l.setAttribute('fill', 'none');
+      if (l.classList.contains('mjx-dashed')) l.setAttribute('stroke-dasharray', '140');
+      if (l.classList.contains('mjx-dotted')) {
+        l.setAttribute('stroke-dasharray', '0 140'); l.setAttribute('stroke-linecap', 'round');
+      }
+    }
+    out = bad ? { error: bad.getAttribute('data-mjx-error') } : { svg: new XMLSerializer().serializeToString(svg) };
+  } catch (e) {
+    out = { error: String(e.message || e) };
+  }
+  typeset.set(f.key, out);
+  return out;
+}
+
+// The formulas that can be typeset, in the form Rust takes them.
+async function renderings(list) {
+  const out = [];
+  for (const f of list) {
+    const r = await typesetFormula(f);
+    if (r.svg) out.push({ tex: f.tex, display: f.display, svg: r.svg });
+  }
+  return out;
+}
+const parseText = async (text) => (await call('parse_text', { text })).lines;
+async function formulasOf(text) {
+  if (!text.includes('\\(')) return [];
+  try {
+    return await renderings((await parseText(text)).flat().filter((s) => s.key));
+  } catch (e) {
+    toast(String(e.message || e));
+    return []; // the text is saved anyway, and shows its source
+  }
+}
+
+// Drawings do not travel with every scene: the ones not seen yet are fetched.
+async function fetchFormulas(st) {
+  const keys = new Set(st.scene.nodes.flatMap((n) => n.runs).filter((r) => r.key && !formulaBodies.has(r.key)).map((r) => r.key));
+  if (!keys.size) return;
+  const got = (await call('get_formulas', { keys: [...keys] })).formulas;
+  for (const k in got) formulaBodies.set(k, got[k]);
+}
+
+// Renders what the map lacks, for example after importing an outline.
+async function renderMissing() {
+  const todo = S.missing_formulas.filter((f) => !triedFormulas.has(f.key));
+  if (!todo.length) return;
+  for (const f of todo) triedFormulas.add(f.key);
+  try {
+    const formulas = await renderings(todo);
+    if (!formulas.length) return;
+    const st = await act('store_formulas', { formulas });
+    const left = new Set(st?.missing_formulas.map((f) => f.key));
+    if (st) for (const f of todo) if (!left.has(f.key)) triedFormulas.delete(f.key);
+  } catch (e) {
+    toast(String(e.message || e));
+  }
+}
+
+// Live preview under the editor.
+let previewRun = 0;
+async function updatePreview() {
+  const run = ++previewRun, box = $('preview'), text = editor.value;
+  if (!text.includes('\\(')) { box.hidden = true; placeMathBar(); return; }
+  const rows = [];
+  try {
+    for (const line of await parseText(text)) {
+      const row = document.createElement('div'), reasons = [];
+      for (const s of line) {
+        const part = document.createElement('span');
+        const r = s.key ? await typesetFormula(s) : null;
+        if (!r) part.textContent = s.text;
+        else if (r.svg) part.innerHTML = r.svg;
+        else {
+          part.className = 'bad'; part.textContent = s.tex;
+          const why = document.createElement('div');
+          why.className = 'why'; why.textContent = r.error;
+          reasons.push(why);
+        }
+        row.appendChild(part);
+      }
+      rows.push(row, ...reasons);
+    }
+  } catch (e) {
+    toast(String(e.message || e));
+  }
+  if (run !== previewRun || !editing) return; // something newer was typed
+  box.replaceChildren(...rows);
+  box.hidden = !rows.length;
+  placeMathBar();
+}
+
+function placeMathBar() {
+  const bar = $('mathbar'), e = editor.getBoundingClientRect();
+  bar.hidden = editor.hidden;
+  if (bar.hidden) return;
+  const half = bar.offsetWidth / 2, below = e.bottom + 6;
+  bar.style.left = Math.max(half + 8, Math.min(innerWidth - half - 8, e.left + e.width / 2)) + 'px';
+  bar.style.top = (below + bar.offsetHeight < innerHeight ? below : Math.max(8, e.top - 6 - bar.offsetHeight)) + 'px';
+}
+
+// Puts the delimiters around the selected text, or leaves the cursor between them.
+function insertFormula(before, after) {
+  let a = editor.selectionStart, b = editor.selectionEnd;
+  const v = editor.value, picked = v.slice(a, b).replace(/\n/g, ' ');
+  // Inside an empty formula, for example to turn it into a reaction.
+  if (a === b && v.slice(a - 2, a) === '\\(' && v.slice(b, b + 2) === '\\)') { a -= 2; b += 2; }
+  editor.setRangeText(before + picked + after, a, b, 'end');
+  const at = a + before.length + picked.length;
+  editor.setSelectionRange(at, at);
+  editor.dispatchEvent(new Event('input'));
+}
+// Pressing the bar must not take the focus: losing it closes the editor.
+$('mathbar').addEventListener('mousedown', (e) => e.preventDefault());
+$('m-formula').onclick = () => insertFormula('\\(', '\\)');
+$('m-reaction').onclick = () => insertFormula('\\(\\ce{', '}\\)');
 
 // ---------- Fonts ----------
 // The catalogue lives in Rust. Here it only becomes @font-face rules and the
@@ -735,6 +909,7 @@ function placeEditor(sx, sy, fontSize, bold, italic, stack) {
   editor.style.fontStyle = italic ? 'italic' : 'normal';
   editor.dataset.sx = sx; editor.dataset.sy = sy;
   sizeEditor(sx, sy);
+  updatePreview();
 }
 
 // Pans the view just enough to bring a node inside the usable window area.
@@ -781,7 +956,7 @@ function startPendingEdit(create) {
   placeEditor(sx, sy, 20, false, false);
   editor.focus();
   mine.ready = Promise.resolve().then(create).then((st) => {
-    if (!st) { if (editing === mine) { editing = null; editor.hidden = true; } return null; }
+    if (!st) { if (editing === mine) { editing = null; editor.hidden = true; $('mathbar').hidden = true; } return null; }
     // If the editor was already closed (fast typist), do not reopen it.
     if (editing === mine) startEdit(st.new_id, true, true);
     return st.new_id;
@@ -793,17 +968,26 @@ function sizeEditor(sx, sy) {
   const lines = editor.value.split('\n');
   const longest = Math.max(4, ...lines.map((l) => l.length));
   const fs = parseFloat(editor.style.fontSize);
-  const w = longest * fs * 0.62 + 24, h = lines.length * fs * 1.35 + 10;
+  // The source of a formula can be long: past the window it wraps.
+  const w = Math.min(longest * fs * 0.62 + 24, innerWidth - 20);
+  const rows = lines.reduce((sum, l) => sum + Math.max(1, Math.ceil((l.length * fs * 0.62) / (w - 23))), 0);
+  const h = rows * fs * 1.35 + 10;
   editor.style.width = w + 'px'; editor.style.height = h + 'px';
-  editor.style.left = sx - w / 2 + 'px'; editor.style.top = sy - h / 2 + 'px';
+  editor.style.left = Math.max(10, Math.min(innerWidth - w - 10, sx - w / 2)) + 'px';
+  editor.style.top = sy - h / 2 + 'px';
 }
-editor.addEventListener('input', () => sizeEditor(+editor.dataset.sx, +editor.dataset.sy));
+editor.addEventListener('input', () => {
+  sizeEditor(+editor.dataset.sx, +editor.dataset.sy);
+  placeMathBar();
+  updatePreview();
+});
 
 // Closes the editor synchronously and returns what it held. Everything that
 // needs Rust happens afterwards in finishEdit, so typing can carry on at once.
 function closeEditor() {
   const cur = editing, text = editor.value;
   editing = null; editor.hidden = true; editor.value = '';
+  $('mathbar').hidden = true; $('preview').hidden = true;
   return { cur, text };
 }
 
@@ -813,7 +997,8 @@ async function finishEdit({ cur, text }) {
   if (id == null) return null;
   if (cur.fresh && text.trim() === '') { await act('undo'); sel = null; render(); return null; }
   const n = nodeById(id);
-  if (n && n.text !== text) await act('set_text', { id, text }); else render();
+  if (n && n.text !== text) await act('set_text', async () => ({ id, text, formulas: await formulasOf(text) }));
+  else render();
   return id;
 }
 const commitEdit = () => finishEdit(closeEditor());
@@ -975,4 +1160,4 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('resize', () => applyView());
 
-(async () => { S = await call('state'); render(); fit(); })();
+(async () => { await act('state'); fit(); })();

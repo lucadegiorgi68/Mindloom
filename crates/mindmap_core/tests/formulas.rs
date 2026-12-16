@@ -246,3 +246,27 @@ fn maps_saved_before_formulas_existed_still_load() {
     let m: MindMap = serde_json::from_value(v).unwrap();
     assert!(m.formulas.is_empty());
 }
+
+/// Real output of the formula renderer, as the UI sends it.
+#[test]
+fn real_renderings_pass_the_check() {
+    let samples: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("fixtures/mathjax.json")).unwrap();
+    assert!(samples.len() > 8);
+    for s in samples {
+        let tex = s["tex"].as_str().unwrap();
+        let svg = s["svg"].as_str().unwrap();
+        let r = FormulaRender::from_svg(svg).unwrap_or_else(|| panic!("refused: {tex}"));
+        assert!(r.width > 100.0 && r.ascent > 0.0, "{tex}");
+        // Every outline survives, and so do the stretched parts.
+        for tag in ["<path", "<svg", "<line", "<rect", "<text"] {
+            let root = usize::from(tag == "<svg");
+            assert_eq!(
+                r.body.matches(tag).count() + root,
+                svg.matches(tag).count(),
+                "{tag} in {tex}"
+            );
+        }
+        assert!(!r.body.contains("data-") && !r.body.contains("style"));
+    }
+}
