@@ -140,8 +140,8 @@ on save) and are embedded in the SVG export.
 
 ## Known limits
 
-* On macOS, quitting with Cmd+Q may close the app without asking. The recovery
-  copy is then offered at the next start.
+* Quit in the macOS Dock and turning the computer off do not ask about unsaved
+  changes. The recovery copy is offered at the next start.
 * Labels are measured with the real glyph widths of the bundled fonts. Only
   characters those fonts lack (Greek, ideographs, emoji) are still estimated.
 * The editor shows the LaTeX source at the size of the label, so long formulas

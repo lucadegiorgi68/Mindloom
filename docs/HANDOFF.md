@@ -52,7 +52,7 @@ Non previsto per ora: task board, whiteboard, idee con AI, collaborazione.
 
 ## Limiti noti
 
-* Su macOS, uscire con Cmd+Q potrebbe chiudere l'app senza domanda: la copia di recupero viene poi proposta al riavvio.
+* Esci dal Dock di macOS e lo spegnimento del computer non chiedono di salvare: la copia di recupero viene proposta al riavvio.
 * Le etichette sono misurate con le larghezze reali dei font incorporati. Restano stimati solo i caratteri che quei font non hanno (greco, ideogrammi, emoji).
 * Il guscio Tauri è scritto ma finora compilato solo in CI, non sulla macchina dove è stato creato.
 

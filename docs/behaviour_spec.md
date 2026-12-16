@@ -120,6 +120,9 @@ Unsaved changes
 Before losing a map
 * New, Open, Import OPML and closing the window ask first if there are unsaved
   changes: Save, Don't save, Cancel. Enter means Save, Esc means Cancel.
+* On macOS, Cmd+Q and Quit in the app menu ask like closing the window. Quit in
+  the Dock and turning the computer off, on any system, do not: the recovery copy
+  is kept and offered at the next start.
 * With Save, the action goes on only if the save succeeded. Cancelling the file
   dialog, or an error, cancels the action and leaves the map as it was.
 * For Open and Import the question comes before choosing the file. A file that

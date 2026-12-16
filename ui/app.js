@@ -1498,6 +1498,7 @@ async function mayLeave() {
   try {
     await settle();
     if (!S.modified) return true;
+    if (asking) return false; // another question is on screen
     const answer = await askUnsaved();
     return answer === 'discard' || (answer === 'save' && await doSave());
   } finally {
