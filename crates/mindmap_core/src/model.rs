@@ -1,6 +1,7 @@
 use crate::content;
 use crate::curve::Bend;
 use crate::formula::FormulaRender;
+use crate::icons::{Fill, NodeIcon};
 use crate::rich::{Align, ListKind, Span};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -184,6 +185,13 @@ pub struct Node {
     /// Picture shown by this node, above its text. Older files lack it.
     #[serde(default)]
     pub image: Option<NodeImage>,
+    /// Colour inside the frame; without a frame it is kept but not shown.
+    /// Older files lack it.
+    #[serde(default)]
+    pub fill: Fill,
+    /// Icon beside the text. Older files lack it.
+    #[serde(default)]
+    pub icon: Option<NodeIcon>,
 }
 
 fn default_font() -> String {
@@ -216,6 +224,8 @@ impl Node {
             font_size: 20.0,
             font: default_font(),
             image: None,
+            fill: Fill::None,
+            icon: None,
         }
     }
 }
@@ -634,13 +644,15 @@ impl MindMap {
         Some((img.width, self.image_height(img.asset, img.width)))
     }
 
-    /// Gives an existing node a picture, replacing any it had.
+    /// Gives an existing node a picture, replacing any it had, or its icon.
     pub fn set_node_image(&mut self, id: NodeId, asset: u64, width: Option<f32>) -> bool {
         if !self.nodes.contains_key(&id) || !self.assets.contains_key(&asset) {
             return false;
         }
         let width = clamp_image_width(width.unwrap_or_else(|| self.default_image_width(asset)));
-        self.nodes.get_mut(&id).unwrap().image = Some(NodeImage { asset, width });
+        let n = self.nodes.get_mut(&id).unwrap();
+        n.image = Some(NodeImage { asset, width });
+        n.icon = None;
         true
     }
 

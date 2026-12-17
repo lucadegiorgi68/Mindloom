@@ -368,3 +368,52 @@ fn the_background_of_an_aligned_caption_stays_in_its_node() {
         "it starts where the picture does"
     );
 }
+
+fn decorated(name: &str) -> MindMap {
+    let mut m = MindMap::new("Root");
+    let a = m.add_child(1, "").unwrap();
+    let n = m.nodes.get_mut(&a).unwrap();
+    n.shape = mindmap_core::Shape::RoundedBox;
+    n.fill = mindmap_core::Fill::Solid;
+    n.icon = Some(mindmap_core::NodeIcon {
+        name: name.into(),
+        ..Default::default()
+    });
+    m
+}
+
+#[test]
+fn fills_and_icons_are_saved_and_exported() {
+    let m = decorated("star");
+    let back = from_json(&to_json(&m)).unwrap();
+    assert_eq!(back.nodes[&2].icon, m.nodes[&2].icon);
+    let svg = to_svg(&back);
+    let color = m.color_of(2);
+    assert!(svg.contains(&format!("rx=\"14\" fill=\"{color}\"")));
+    assert!(svg.contains(&mindmap_core::icons::find("star").unwrap().body()));
+    assert!(to_markdown(&m).contains("* (star)"));
+    assert!(!to_opml(&m).contains("star"));
+    // The file names the icon, it does not hold its drawing.
+    assert!(!to_json(&m).contains("<path"));
+}
+
+#[test]
+fn older_files_have_no_fills_and_icons() {
+    let mut v: serde_json::Value = serde_json::from_str(&to_json(&decorated("star"))).unwrap();
+    for n in v["map"]["nodes"].as_object_mut().unwrap().values_mut() {
+        n.as_object_mut().unwrap().remove("fill");
+        n.as_object_mut().unwrap().remove("icon");
+    }
+    let old = from_json(&v.to_string()).unwrap();
+    assert_eq!(old.nodes[&2].fill, mindmap_core::Fill::None);
+    assert!(old.nodes[&2].icon.is_none());
+}
+
+#[test]
+fn an_unknown_icon_is_a_dashed_square_and_keeps_its_name() {
+    let m = from_json(&to_json(&decorated("<b>\nnew"))).unwrap();
+    assert_eq!(m.nodes[&2].icon.as_ref().unwrap().name, "<b>\nnew");
+    let svg = to_svg(&m);
+    assert!(svg.contains("stroke-dasharray=\"3 4\"") && !svg.contains("<b>"));
+    assert!(to_markdown(&m).contains("* (<b> new)\n"));
+}

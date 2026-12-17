@@ -1,5 +1,6 @@
 use crate::content::{self, Block};
 use crate::geom::Rect;
+use crate::icons::{IconPlace, NodeIcon};
 use crate::model::{MapLayout, MindMap, Node, NodeId, Side, IMAGE_PAD_FRAMED, IMAGE_PAD_PLAIN};
 use crate::rich;
 use std::collections::BTreeMap;
@@ -23,6 +24,11 @@ const LINE_PITCH: f32 = 1.25;
 const BACKGROUND_PAD_X: f32 = 6.0;
 const BACKGROUND_PAD_Y: f32 = 2.0;
 const UNDERLINE_CLEAR: f32 = 4.0;
+
+/// Gap between an icon and the text, in sizes of the text, and the least it
+/// can be: the background of the text is wider than the text.
+const ICON_GAP: f32 = 0.4;
+const ICON_GAP_MIN: f32 = 8.0;
 
 /// Padding around the picture of an image node.
 pub fn image_pad(framed: bool) -> f32 {
@@ -51,7 +57,102 @@ fn label_size(n: &Node, block: Option<&Block>) -> (f32, f32) {
     (longest, lines * n.font_size * 1.3)
 }
 
-/// Baseline of the last line of a plain label, in the node's rectangle.
+/// Space around the content of a node without a picture.
+fn padding(n: &Node) -> (f32, f32) {
+    let pad = if n.shape == crate::model::Shape::None {
+        14.0
+    } else {
+        36.0
+    };
+    (pad, pad * 0.8)
+}
+
+/// Size of a node with its text only.
+fn text_size(map: &MindMap, n: &Node) -> (f32, f32) {
+    let (w, h) = label_size(n, content::block(map, n).as_ref());
+    let (px, py) = padding(n);
+    (w + px, h + py)
+}
+
+/// Side of an icon, and its distance from the text.
+fn icon_size(n: &Node, icon: &NodeIcon) -> (f32, f32) {
+    let gap = (n.font_size * ICON_GAP).max(ICON_GAP_MIN);
+    (n.font_size * icon.size.scale(), gap)
+}
+
+fn no_text(n: &Node) -> bool {
+    n.text.trim().is_empty()
+}
+
+/// Size of a node without a picture: its text, and its icon if it has one.
+fn content_size(map: &MindMap, n: &Node) -> (f32, f32) {
+    let (w, h) = text_size(map, n);
+    let Some(icon) = map.shown_icon(n.id) else {
+        return (w, h);
+    };
+    let (side, gap) = icon_size(n, icon);
+    let (px, py) = padding(n);
+    if no_text(n) {
+        return (side + px, side + py);
+    }
+    match icon.place {
+        IconPlace::Left => (w + side + gap, h.max(side + py)),
+        IconPlace::Above => (w.max(side + px), h + side + gap),
+    }
+}
+
+/// The part of a node its text has for itself: all of it, or what its icon
+/// leaves. It is as high as the node would be without the icon, so a text is
+/// placed in it as in a node of its own.
+pub fn text_area(map: &MindMap, n: &Node, r: &Rect) -> Rect {
+    let icon = match map.shown_icon(n.id) {
+        Some(i) if !no_text(n) => i,
+        _ => return *r,
+    };
+    let (side, gap) = icon_size(n, icon);
+    let h = text_size(map, n).1;
+    match icon.place {
+        IconPlace::Left => Rect {
+            cx: r.cx + (side + gap) / 2.0,
+            cy: r.cy,
+            w: r.w - side - gap,
+            h,
+        },
+        IconPlace::Above => Rect {
+            cx: r.cx,
+            cy: r.bottom() - h / 2.0,
+            w: r.w,
+            h,
+        },
+    }
+}
+
+/// Where the icon of a node goes. None if it shows none.
+pub fn icon_rect(map: &MindMap, n: &Node, r: &Rect) -> Option<Rect> {
+    let icon = map.shown_icon(n.id)?;
+    let (side, _) = icon_size(n, icon);
+    let (px, py) = padding(n);
+    let (cx, mut cy) = if no_text(n) {
+        (r.cx, r.cy)
+    } else if icon.place == IconPlace::Left {
+        // Level with the text as it is seen, not with its area.
+        let text = label_rect(map, n, &text_area(map, n, r));
+        (r.left() + (px + side) / 2.0, text.map_or(r.cy, |t| t.cy))
+    } else {
+        (r.cx, r.top() + (py + side) / 2.0)
+    };
+    if n.shape == crate::model::Shape::None {
+        cy = cy.min(r.bottom() - UNDERLINE_GAP - side / 2.0);
+    }
+    Some(Rect {
+        cx,
+        cy,
+        w: side,
+        h: side,
+    })
+}
+
+/// Baseline of the last line of a plain label, in the area of the text.
 pub fn text_baseline(map: &MindMap, n: &Node, r: &Rect) -> f32 {
     let framed = n.shape != crate::model::Shape::None;
     if map.node_image_size(n.id).is_some() {
@@ -66,7 +167,7 @@ pub fn text_baseline(map: &MindMap, n: &Node, r: &Rect) -> f32 {
 }
 
 /// The area behind the text of a node, for its background: as big as the
-/// content plus a little air. None without text.
+/// text plus a little air. `r` is the area of the text. None without text.
 pub fn label_rect(map: &MindMap, n: &Node, r: &Rect) -> Option<Rect> {
     if n.text.trim().is_empty() {
         return None;
@@ -108,7 +209,7 @@ fn label_space(map: &MindMap, n: &Node, width: f32) -> f32 {
 }
 
 /// The label of a node with formulas, mixed styles, lists or aligned lines,
-/// placed inside the node's rectangle. Empty for a plain text label.
+/// placed inside the area of the text. Empty for a plain text label.
 pub fn place_runs(map: &MindMap, n: &Node, r: &Rect) -> Vec<content::Run> {
     let Some(block) = content::block(map, n) else {
         return vec![];
@@ -133,11 +234,11 @@ pub fn layout(map: &MindMap) -> BTreeMap<NodeId, Rect> {
     let mut sizes = BTreeMap::new();
     for (id, n) in &map.nodes {
         let framed = n.shape != crate::model::Shape::None;
-        let (lw, lh) = label_size(n, content::block(map, n).as_ref());
         let size = match map.node_image_size(*id) {
             // A picture node is the picture with its text, if any, as a caption.
             Some((iw, ih)) => {
                 let pad = image_pad(framed) * 2.0;
+                let (lw, lh) = label_size(n, content::block(map, n).as_ref());
                 if n.text.is_empty() {
                     (iw + pad, ih + pad)
                 } else {
@@ -145,10 +246,7 @@ pub fn layout(map: &MindMap) -> BTreeMap<NodeId, Rect> {
                     (iw.max(lw + 14.0) + pad, ih + CAPTION_GAP + lh + pad)
                 }
             }
-            None => {
-                let pad = if framed { 36.0 } else { 14.0 };
-                (lw + pad, lh + pad * 0.8)
-            }
+            None => content_size(map, n),
         };
         sizes.insert(*id, size);
     }

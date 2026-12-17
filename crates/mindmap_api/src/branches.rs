@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 const UNREADABLE: &str = "the copied branch cannot be read";
 
 /// One of the named values of an argument, for example a side.
-fn choice<T: serde::de::DeserializeOwned>(args: &Value, key: &str) -> Result<T, String> {
+pub(crate) fn choice<T: serde::de::DeserializeOwned>(args: &Value, key: &str) -> Result<T, String> {
     args.get(key)
         .and_then(|v| serde_json::from_value(v.clone()).ok())
         .ok_or_else(|| format!("missing or unknown '{key}'"))
@@ -158,7 +158,7 @@ impl Session {
         Ok(self.state())
     }
 
-    fn known(&self, a: &Value) -> Result<u64, String> {
+    pub(crate) fn known(&self, a: &Value) -> Result<u64, String> {
         let i = id(a, "id")?;
         self.doc.map.get(i).ok_or("no such node")?;
         Ok(i)

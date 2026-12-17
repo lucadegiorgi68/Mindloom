@@ -62,12 +62,18 @@
     <button data-shape="Bubble" title="Speech bubble"><svg viewBox="0 0 28 20"><path d="M6 3 H22 A4 4 0 0 1 26 7 V10 A4 4 0 0 1 22 14 H11 L6 18 L7 14 H6 A4 4 0 0 1 2 10 V7 A4 4 0 0 1 6 3 Z"/></svg></button>
     <button data-shape="Marker" title="Marker frame"><svg viewBox="0 0 28 20"><path d="M4 5 C10 2 18 3 24 4 C27 8 26 13 24 16 C17 18 10 17 4 16 C2 12 3 8 5 5 C8 3 12 4 15 4" stroke-width="3"/></svg></button>
   </div>
+  <div class="seg" id="f-fill">
+    <button data-fill="None" title="Empty frame"><svg viewBox="0 0 28 16"><rect x="4" y="2" width="20" height="12" rx="4"/></svg></button>
+    <button data-fill="Soft" title="Frame filled with a light tint"><svg viewBox="0 0 28 16"><rect x="4" y="2" width="20" height="12" rx="4" class="tint"/></svg></button>
+    <button data-fill="Solid" title="Frame filled with the colour of the node"><svg viewBox="0 0 28 16"><rect x="4" y="2" width="20" height="12" rx="4" class="head"/></svg></button>
+  </div>
   <div class="seg" id="f-branch">
     <button data-style="Organic" title="Branch from thick to thin"><svg viewBox="0 0 28 16"><path class="head" d="M2 2 C12 2 14 12 26 12 C14 14 10 8 2 8 Z"/></svg></button>
     <button data-style="Dotted" title="Dotted branch"><svg viewBox="0 0 28 16"><path d="M3 4 C12 4 15 12 25 12" stroke-width="3" stroke-dasharray="0.1 5"/></svg></button>
     <button data-style="Straight" title="Straight branch"><svg viewBox="0 0 28 16"><path class="head" d="M2 2 L26 12 L2 7 Z"/></svg></button>
   </div>
   <button id="f-image" title="Put a picture in this node">Image</button>
+  <button id="f-icon" title="Put an icon beside the text">Icon</button>
   <button id="f-bold" title="Bold"><b>B</b></button>
   <button id="f-italic" title="Italic"><i>I</i></button>
   <button id="f-underline" title="Underline"><u>U</u></button>
@@ -88,6 +94,23 @@
   <button id="bg-none" title="No background">None</button>
   <div id="bg-swatches"></div>
   <input type="color" id="bg-color" title="Custom background colour">
+</div>
+
+<div id="iconpick" hidden>
+  <div class="ip-row">
+    <input type="search" id="ic-search" placeholder="Search icons" aria-label="Search icons by name" autocomplete="off" spellcheck="false">
+    <div class="seg" id="ic-place">
+      <button data-place="Left" title="Icon to the left of the text">Left</button>
+      <button data-place="Above" title="Icon above the text">Above</button>
+    </div>
+    <div class="seg" id="ic-size">
+      <button data-size="Small" title="Small icon">S</button>
+      <button data-size="Medium" title="Medium icon">M</button>
+      <button data-size="Large" title="Large icon">L</button>
+    </div>
+    <button id="ic-none" title="No icon">None</button>
+  </div>
+  <div id="ic-list"></div>
 </div>
 
 <div id="linkbar" hidden>

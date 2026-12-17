@@ -296,6 +296,63 @@ Out of scope: text that follows the curve or is rotated, more than two dots per
 branch, other lines (dashed, wavy, zigzag, arrows), thickness chosen by hand, a
 different layout for each central idea.
 
+## Filled shapes and icons (implemented)
+Goal: the important parts of a map stand out at a glance, by colour and by sign.
+
+Filled shapes
+* A node with a frame (box, cloud, speech bubble or marker) can be filled in one
+  of three ways, chosen in the format bar: None (the default), Soft or Solid.
+  Central ideas too.
+* Solid uses the colour of the node. Soft is a light tint of it, mixed with the
+  colour of the canvas, so it also suits dark mode. Both follow the colour of the
+  branch when it changes.
+* The frame is still drawn around the fill, with its hand drawn look.
+* The text, its formulas and its icon turn dark or light on a fill, whichever
+  reads better. A background colour given to the text stays, on top of the fill.
+* With a picture, the fill shows around it and behind the caption.
+* A node without a frame cannot be filled, and the choice is disabled. A fill
+  given before comes back when the node gets a frame again.
+* The fill is of that node only: children and siblings do not take it. Choosing
+  it is one undo step.
+
+Icons
+* A node can have one icon, chosen with the Icon button of the format bar. It
+  opens a panel with the icons in groups (for example study, work, time, people,
+  places, health, signs), a search box for their English names, and "None".
+* The icon sits to the left of the text, centred on its height, or above it. It
+  has three sizes, Small, Medium (the default) and Large, which follow the size of
+  the text of the node. Place and size are in the same panel.
+* Icons are line drawings in the colour of the branch. On a Solid or Soft fill
+  they take the colour of the text.
+* The icon is part of the node: it moves, folds and is copied with it, makes room
+  in the layout, and the underline runs below it too. It stays visible while the
+  text is being edited.
+* A node can be just an icon, without text.
+* A node has either a picture or an icon. With a picture the Icon button is
+  disabled; giving a picture to a node with an icon replaces the icon.
+* New nodes start without an icon. Choosing, changing or removing an icon, its
+  place or its size is one undo step each.
+
+Where the icons come from
+* About 120 icons chosen from Lucide (ISC licence, with a part under MIT), from
+  one fixed version, bundled in the app without changes and with the text of both
+  licences. Nothing is downloaded while the app runs.
+* The groups and the choice of icons are ours.
+
+Saving and export
+* The `.mindloom` file holds the fill and the name, place and size of the icon,
+  not its drawing. Older files open as before. An older version of the app opens
+  a new file without fills and icons, and loses them if it saves.
+* An icon with a name the app does not know, from a newer version or a damaged
+  file, shows as an empty dashed square and its name is kept when saving.
+* SVG export draws fills and icons as vectors. Markdown and OPML leave them out,
+  except that in Markdown, and in the plain text of a copied branch, a node with
+  only an icon shows the icon's name in brackets.
+
+Out of scope: a fill of another colour than the node's, gradients, shadows,
+patterns, several icons on one node, coloured or emoji icons, icons drawn or
+imported by the user (a picture does that), icons free on the canvas.
+
 ## Display options
 View (mind map, task board, whiteboard), dyslexia mode, large controls, map
 theme, auto layout, control points, auto focus (off, on, on plus), branch
@@ -325,6 +382,7 @@ duplicate, delete.
 | File safety: current file, unsaved changes, safe writing, recovery after a crash, recent files | done |
 | Reorganising branches: arrow keys, order of siblings, change of side, copy, cut, paste, duplicate | done |
 | Radial layout, control points, choice between organic, dotted and straight branches | done |
+| Filled shapes, icons beside the text | done |
 | Other branch styles: dashed, wavy, zigzag, arrow | later |
 | Notes, task check marks, branch labels | next |
 | Themes, branch thickness slider, shadows, background, auto focus | next |
