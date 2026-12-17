@@ -353,7 +353,7 @@ function drawFound() {
     const sign = f.text ? null : n.signs.find((s) => s.kind === (f.note.length ? 'Note' : 'Web'));
     const r = sign ? sign.rect : n.rect, pad = sign ? 4 : 8;
     el('rect', { x: r.cx - r.w / 2 - pad, y: r.cy - r.h / 2 - pad, width: r.w + pad * 2, height: r.h + pad * 2,
-      rx: sign ? 6 : 12, class: i === search.cur ? 'found cur' : 'found' }, g);
+      rx: sign ? 6 : 12, class: ['found', sign && 'small', i === search.cur && 'cur'].filter(Boolean).join(' ') }, g);
   });
 }
 // Marks the words in the note on show, behind its text, if it is as in the map.
