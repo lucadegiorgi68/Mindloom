@@ -185,3 +185,77 @@ fn formulas_travel_with_a_branch_only_as_plain_drawings() {
     assert!(u.doc.map.formulas.is_empty());
     assert_eq!(u.doc.map.missing_formulas().len(), 1);
 }
+
+#[test]
+fn layout_style_and_bends_are_commands_with_one_undo_step_each() {
+    let mut s = Session::new("Root");
+    let a = add(&mut s, 1, "A");
+    let st = s.invoke("state", &json!({})).unwrap();
+    assert_eq!(st["layout"], "Radial");
+    let revision = s.doc.revision();
+    let idle = [
+        ("set_layout", json!({"layout": "Radial"})),
+        ("set_branch_style", json!({"id": a, "style": "Organic"})),
+        ("unbend_branch", json!({"id": a})),
+        ("clean_up", json!({})),
+    ];
+    for (cmd, args) in &idle {
+        s.invoke(cmd, args).unwrap();
+        assert_eq!(s.doc.revision(), revision, "{cmd}");
+    }
+    let steps = [
+        ("set_layout", json!({"layout": "Columns"})),
+        ("bend_branch", json!({"id": a, "dot": 1, "x": 90, "y": -60})),
+        ("set_branch_style", json!({"id": a, "style": "Dotted"})),
+        ("clean_up", json!({})),
+    ];
+    for (cmd, args) in &steps {
+        s.invoke(cmd, args).unwrap();
+    }
+    let st = s.invoke("state", &json!({})).unwrap();
+    assert_eq!(st["layout"], "Columns");
+    assert_eq!(st["scene"]["branches"][0]["style"], "Dotted");
+    assert!(s.doc.map.nodes[&a].bend.is_none());
+    s.invoke("undo", &json!({})).unwrap();
+    assert!(s.doc.map.nodes[&a].bend.is_some());
+    for _ in 1..steps.len() {
+        s.invoke("undo", &json!({})).unwrap();
+    }
+    assert_eq!(s.doc.revision(), revision);
+
+    let wrong = [
+        ("set_layout", json!({"layout": "Spiral"})),
+        ("set_branch_style", json!({"id": a, "style": "Wavy"})),
+        ("set_branch_style", json!({"id": 99, "style": "Dotted"})),
+        ("bend_branch", json!({"id": 1, "dot": 0, "x": 0, "y": 0})),
+        ("bend_branch", json!({"id": a, "dot": 2, "x": 0, "y": 0})),
+        ("bend_branch", json!({"id": a, "dot": 0, "x": 0})),
+        ("unbend_branch", json!({"id": 99})),
+    ];
+    for (cmd, args) in &wrong {
+        assert!(s.invoke(cmd, args).is_err(), "{cmd} {args}");
+    }
+    assert_eq!(s.doc.revision(), revision);
+}
+
+#[test]
+fn layout_bends_and_styles_survive_saving() {
+    let mut s = Session::new("Root");
+    let a = add(&mut s, 1, "A");
+    for (cmd, args) in [
+        ("bend_branch", json!({"id": a, "dot": 0, "x": 120, "y": -50})),
+        ("set_branch_style", json!({"id": a, "style": "Dotted"})),
+    ] {
+        s.invoke(cmd, &args).unwrap();
+    }
+    let saved = s.invoke("save_json", &json!({})).unwrap();
+    let mut t = Session::new("Other");
+    t.invoke("load_json", &json!({"json": saved["data"]}))
+        .unwrap();
+    let svg = json!({"format": "svg"});
+    assert_eq!(
+        s.invoke("export", &svg).unwrap(),
+        t.invoke("export", &svg).unwrap()
+    );
+    assert_eq!(t.doc.map.nodes[&a].bend, s.doc.map.nodes[&a].bend);
+}

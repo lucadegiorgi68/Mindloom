@@ -1,6 +1,7 @@
 //! A Scene is everything the renderer needs, already laid out and shaped.
 //! The frontend (or the SVG exporter) only draws it.
 use crate::content::Run;
+use crate::curve::branch_curve;
 use crate::geom::{Pt, Rect};
 use crate::layout::{image_pad, label_rect, layout, place_runs, text_baseline};
 use crate::links::link_geometry;
@@ -117,6 +118,11 @@ pub struct SceneBranch {
     pub outline: Vec<Pt>,
     pub centerline: Vec<Pt>,
     pub width: f32,
+    /// Ends of the curve, without the underline.
+    pub start: Pt,
+    pub end: Pt,
+    /// The two points to drag to bend the branch. None for a straight one.
+    pub dots: Option<[Pt; 2]>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -236,55 +242,38 @@ pub fn build_scene(map: &MindMap) -> Scene {
             return;
         }
         for c in &n.children {
-            let cr = rects[c];
             let cn = &map.nodes[c];
-            let dir = if cn.side == Side::Right { 1.0 } else { -1.0 };
             let depth = map.depth(*c);
-            // The branch leaves the parent's tip. Unframed labels sit on an
-            // underline that continues the branch; framed ones stop at the frame.
-            let parent_framed = n.shape != Shape::None || map.node_image_size(id).is_some();
-            let a = if n.parent.is_none() || parent_framed {
-                Pt::new(
-                    if dir > 0.0 { r.right() } else { r.left() } - dir * 4.0,
-                    r.cy,
-                )
-            } else {
-                Pt::new(
-                    if dir > 0.0 { r.right() } else { r.left() },
-                    r.bottom() - 2.0,
-                )
-            };
-            // A picture node is joined at the side, like a framed one.
-            let framed = cn.shape != Shape::None || map.node_image_size(*c).is_some();
-            let near_x = if dir > 0.0 { cr.left() } else { cr.right() };
-            let (b, tail) = if framed {
-                (Pt::new(near_x + dir * 2.0, cr.cy), 0.0)
-            } else {
-                (Pt::new(near_x, cr.bottom() - 2.0), cr.w)
-            };
             let w0 = branch_width(depth);
             let w1 = if cn.children.is_empty() {
                 2.5
             } else {
                 branch_width(depth + 1).min(w0)
             };
-            let cseed = c.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xA5A5;
-            let wob = if cn.branch_style == BranchStyle::Straight {
-                0.0
-            } else {
-                0.7
-            };
-            let geom = organic::branch(a, b, w0, w1.min(w0), cseed, wob, tail, dir);
-            let outline = geom.outline;
-            branches.push(SceneBranch {
-                from: id,
-                to: *c,
-                color: map.color_of(*c),
-                style: cn.branch_style,
-                outline,
-                centerline: geom.centerline,
-                width: w0,
-            });
+            if let Some(curve) = branch_curve(map, rects, *c) {
+                let geom = organic::stroke(
+                    curve.points,
+                    curve.steps,
+                    w0,
+                    w1.min(w0),
+                    curve.seed,
+                    curve.wobble,
+                    curve.tail,
+                    curve.dir,
+                );
+                branches.push(SceneBranch {
+                    from: id,
+                    to: *c,
+                    color: map.color_of(*c),
+                    style: curve.style,
+                    outline: geom.outline,
+                    centerline: geom.centerline,
+                    width: w0,
+                    start: curve.points[0],
+                    end: curve.points[3],
+                    dots: (curve.style != BranchStyle::Straight).then(|| curve.dots()),
+                });
+            }
             walk(map, *c, rects, nodes, branches);
         }
     }
@@ -319,6 +308,17 @@ pub fn build_scene(map: &MindMap) -> Scene {
             .chain(path_points(&l.path))
     });
     for p in link_pts {
+        x0 = x0.min(p.x);
+        y0 = y0.min(p.y);
+        x1 = x1.max(p.x);
+        y1 = y1.max(p.y);
+    }
+    // An automatic branch stays between its nodes; one bent by hand may not.
+    let bent = branches
+        .iter()
+        .filter(|b| map.nodes[&b.to].bend.is_some())
+        .flat_map(|b| &b.centerline);
+    for p in bent {
         x0 = x0.min(p.x);
         y0 = y0.min(p.y);
         x1 = x1.max(p.x);

@@ -8,7 +8,7 @@ pub struct BranchGeom {
     pub centerline: Vec<Pt>,
 }
 
-fn cubic(p0: Pt, p1: Pt, p2: Pt, p3: Pt, t: f32) -> Pt {
+pub(crate) fn cubic(p0: Pt, p1: Pt, p2: Pt, p3: Pt, t: f32) -> Pt {
     let u = 1.0 - t;
     let (b0, b1, b2, b3) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
     Pt::new(
@@ -32,16 +32,65 @@ pub fn branch(
     tail: f32,
     dir: f32,
 ) -> BranchGeom {
+    let steps = steps_for(chord(a, b));
+    stroke(curve(a, b, seed, wobble), steps, w0, w1, seed, wobble, tail, dir)
+}
+
+fn chord(a: Pt, b: Pt) -> f32 {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    (dx * dx + dy * dy).sqrt().max(1.0)
+}
+
+/// In how many pieces a curve of this length is drawn.
+pub fn steps_for(length: f32) -> usize {
+    ((length / 8.0) as usize).clamp(14, 56)
+}
+
+/// Control points of a branch that leaves and arrives horizontally, like a
+/// growing one, with a seeded sideways drift so no two are identical.
+pub fn curve(a: Pt, b: Pt, seed: u64, wobble: f32) -> [Pt; 4] {
     let mut rng = Rng(seed);
     let dx = b.x - a.x;
-    let dy = b.y - a.y;
-    let len = (dx * dx + dy * dy).sqrt().max(1.0);
-    // Leave and arrive horizontally, like a growing branch, with a seeded
-    // sideways drift so no two branches are identical.
-    let drift = wobble * len * 0.10;
+    let drift = wobble * chord(a, b) * 0.10;
     let p1 = Pt::new(a.x + dx * 0.55, a.y + rng.signed() * drift);
     let p2 = Pt::new(b.x - dx * 0.40, b.y + rng.signed() * drift * 0.4);
-    let steps = ((len / 8.0) as usize).clamp(14, 56);
+    [a, p1, p2, b]
+}
+
+/// Control points of a branch that leaves in the direction `out`, a unit
+/// vector, and arrives horizontally, going towards `dir`. The drift is kept
+/// small: neighbours that start close together must not cross.
+pub fn curve_outward(a: Pt, b: Pt, out: Pt, seed: u64, wobble: f32, dir: f32) -> [Pt; 4] {
+    let mut rng = Rng(seed);
+    let len = chord(a, b);
+    let drift = (wobble * len * 0.10).min(8.0);
+    let (reach, aside) = (len * 0.45, rng.signed() * drift * 0.6);
+    let p1 = Pt::new(
+        a.x + out.x * reach - out.y * aside,
+        a.y + out.y * reach + out.x * aside,
+    );
+    let back = (b.x - a.x).abs().max(20.0) * 0.5;
+    let p2 = Pt::new(b.x - dir * back, b.y + rng.signed() * drift * 0.4);
+    [a, p1, p2, b]
+}
+
+/// The tapered stroke along a curve, in `steps` pieces, followed by its
+/// underline. The other arguments are those of `branch`.
+#[allow(clippy::too_many_arguments)]
+pub fn stroke(
+    [a, p1, p2, b]: [Pt; 4],
+    steps: usize,
+    w0: f32,
+    w1: f32,
+    seed: u64,
+    wobble: f32,
+    tail: f32,
+    dir: f32,
+) -> BranchGeom {
+    let mut rng = Rng(seed);
+    // The first two numbers went into the curve.
+    rng.signed();
+    rng.signed();
     let phase = rng.signed() * std::f32::consts::PI;
 
     // Centreline: bezier part followed by the straight tail.

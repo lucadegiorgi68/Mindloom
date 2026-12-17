@@ -97,7 +97,7 @@ system font; outside the formula they use the font of the node.
 ## Develop
 
 ```
-cargo test                                              # 167 tests
+cargo test                                              # 179 tests
 cargo run -p mindmap_api --example dev_server           # UI at http://127.0.0.1:5173
 cargo run -p mindmap_io --example sample -- out.svg     # render a sample map
 ```
@@ -139,6 +139,17 @@ Ctrl or Cmd with C, X, V and D copy, cut, paste and duplicate a whole branch, wi
 its formatting, pictures, formulas and inner links. It can be pasted in another
 map or window; with nothing selected it becomes a new central idea. Other
 programs receive an indented outline.
+
+## Layout and branches
+
+New maps are radial: the main branches go all around the central idea. The Radial
+button of the toolbar switches the map to two columns and back; older maps open
+in columns, as they were.
+
+Select a node and drag one of the two dots on its branch to bend it; a double
+click on a dot gives the automatic curve back. The format bar draws a branch, with
+everything under it, as organic, dotted or straight. Clean up removes all the
+moves and bends made by hand.
 
 ## Pictures
 

@@ -1,11 +1,15 @@
 use crate::content::{self, Block};
 use crate::geom::Rect;
-use crate::model::{MindMap, Node, NodeId, Side, IMAGE_PAD_FRAMED, IMAGE_PAD_PLAIN};
+use crate::model::{MapLayout, MindMap, Node, NodeId, Side, IMAGE_PAD_FRAMED, IMAGE_PAD_PLAIN};
 use crate::rich;
 use std::collections::BTreeMap;
 
 const H_GAP: f32 = 70.0;
 const V_GAP: f32 = 14.0;
+/// Space between the main branches in the radial layout.
+const MAIN_GAP: f32 = 44.0;
+/// Closest a main branch comes to the vertical line through its central idea.
+const MAIN_NEAR: f32 = 50.0;
 /// Empty space between the trees of two central ideas.
 const TREE_GAP: f32 = 140.0;
 
@@ -166,7 +170,10 @@ pub fn layout(map: &MindMap) -> BTreeMap<NodeId, Rect> {
             },
         );
         for side in [Side::Right, Side::Left] {
-            place_children(map, root, side, &sizes, &mut tree);
+            match map.layout {
+                MapLayout::Columns => place_children(map, root, side, &sizes, &mut tree),
+                MapLayout::Radial => place_arc(map, root, side, &sizes, &mut tree),
+            }
         }
         // Manual offsets are applied top down so they carry the whole subtree.
         apply_offsets(map, root, 0.0, 0.0, &mut tree);
@@ -246,6 +253,60 @@ fn place_children(
         );
         place_children(map, *k, side, sizes, out);
         y += h + V_GAP;
+    }
+}
+
+/// Places the main branches of one side on an arc around the central idea, and
+/// what hangs on them as usual. Each one has a band of its own height, so they
+/// cannot overlap; the closer a band is to the middle, the further out it is,
+/// so their branches do not run into each other.
+fn place_arc(
+    map: &MindMap,
+    root: NodeId,
+    side: Side,
+    sizes: &BTreeMap<NodeId, (f32, f32)>,
+    out: &mut BTreeMap<NodeId, Rect>,
+) {
+    let kids = visible_children(map, root, Some(side));
+    if kids.is_empty() {
+        return;
+    }
+    let p = out[&root];
+    let heights: Vec<f32> = kids
+        .iter()
+        .map(|k| subtree_height(map, *k, sizes))
+        .collect();
+    let total: f32 = heights.iter().sum::<f32>() + MAIN_GAP * (kids.len() as f32 - 1.0);
+    let mut y = -total / 2.0;
+    let mut bands = vec![];
+    for h in heights {
+        bands.push((y + h / 2.0, h));
+        y += h + MAIN_GAP;
+    }
+    let reach = bands.iter().map(|(cy, _)| cy.abs()).fold(0.0, f32::max);
+    let beside = p.w / 2.0 + H_GAP;
+    let widest = beside + (reach * 0.3).min(160.0);
+    let tallest = (reach * 1.12).max(1.0);
+    let dir = if side == Side::Right { 1.0 } else { -1.0 };
+    for (k, (cy, h)) in kids.iter().zip(bands) {
+        let arc = widest * (1.0 - (cy / tallest).powi(2)).max(0.0).sqrt();
+        // Beside the frame it must clear it; above and below it can come in.
+        let clear = if cy.abs() - h / 2.0 < p.h / 2.0 + MAIN_GAP / 2.0 {
+            beside
+        } else {
+            MAIN_NEAR
+        };
+        let (w, nh) = sizes[k];
+        out.insert(
+            *k,
+            Rect {
+                cx: p.cx + dir * (arc.max(clear) + w / 2.0),
+                cy: p.cy + cy,
+                w,
+                h: nh,
+            },
+        );
+        place_children(map, *k, side, sizes, out);
     }
 }
 

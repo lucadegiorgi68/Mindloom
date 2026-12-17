@@ -117,6 +117,8 @@ body.dark .lh:not(.lh-bend) { fill: #1c1f26; }
 .fimg { cursor: move; }
 .imgph { fill: rgba(128, 128, 128, 0.15); stroke: var(--muted); stroke-dasharray: 4 3; pointer-events: all; }
 .ih { fill: #fff; stroke: var(--accent); stroke-width: 2.5; pointer-events: all; }
+.bd { fill: var(--accent); stroke: #fff; stroke-width: 2.5; cursor: move; pointer-events: all; }
+.bd:hover { stroke-width: 4; }
 .ih.nwse { cursor: nwse-resize; }
 .ih.nesw { cursor: nesw-resize; }
 body.dark .ih { fill: #1c1f26; }

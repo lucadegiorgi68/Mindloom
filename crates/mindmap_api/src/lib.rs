@@ -93,6 +93,7 @@ impl Session {
             // Whether maps are opened and saved here, or by the browser.
             "has_files": self.files.is_some(),
             "root": self.doc.map.root,
+            "layout": self.doc.map.layout,
             "roots": self.doc.map.roots(),
             "missing_formulas": self.doc.map.missing_formulas().iter()
                 .map(formula_json).collect::<Vec<_>>(),
@@ -104,6 +105,7 @@ impl Session {
                 // The text with its formatting, for the editor.
                 "lines": rich::lines(n),
                 "font_size": n.font_size, "shape": n.shape,
+                "branch_style": n.branch_style,
                 "font": mindmap_core::fonts::resolve(&n.font).name,
                 "image_width": n.image.as_ref().map(|i| i.width),
             })).collect::<Vec<_>>(),
@@ -495,15 +497,8 @@ impl Session {
                     .ok_or("nothing to collapse")?;
             }
             "clean_up" => {
-                // Drop all manual offsets and return to the automatic layout.
-                self.doc.edit(|m| {
-                    let any = m.nodes.values().any(|n| n.dx != 0.0 || n.dy != 0.0);
-                    for n in m.nodes.values_mut() {
-                        n.dx = 0.0;
-                        n.dy = 0.0;
-                    }
-                    any.then_some(())
-                });
+                // Drop everything done by hand, back to the automatic layout.
+                self.doc.edit(|m| m.clean_up().then_some(()));
             }
             "set_dark" => {
                 let on = a.get("on").and_then(Value::as_bool).unwrap_or(false);

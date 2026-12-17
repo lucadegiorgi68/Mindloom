@@ -1,7 +1,7 @@
 //! Commands that reorganise a map: arrow keys, order and side of branches,
-//! copy, paste and duplicate.
-use crate::{id, is_base64, is_hex, text, Session, MAX_IMAGE_B64};
-use mindmap_core::{Direction, MindMap, Side};
+//! copy, paste and duplicate, layout and shape of the branches.
+use crate::{id, is_base64, is_hex, num, text, Session, MAX_IMAGE_B64};
+use mindmap_core::{BranchStyle, Direction, MapLayout, MindMap, Pt, Side};
 use serde_json::{json, Value};
 
 const UNREADABLE: &str = "the copied branch cannot be read";
@@ -52,6 +52,10 @@ impl Session {
             "copy_branch" => self.copy_branch(a),
             "paste_branch" => self.paste_branch(a),
             "duplicate" => self.duplicate(a),
+            "set_layout" => self.set_layout(a),
+            "set_branch_style" => self.set_branch_style(a),
+            "bend_branch" => self.bend_branch(a),
+            "unbend_branch" => self.unbend_branch(a),
             _ => return None,
         })
     }
@@ -121,6 +125,37 @@ impl Session {
         let i = id(a, "id")?;
         let new = self.doc.edit(|m| m.duplicate(i)).ok_or("no such node")?;
         self.with_new(new)
+    }
+
+    fn set_layout(&mut self, a: &Value) -> Result<Value, String> {
+        let layout: MapLayout = choice(a, "layout")?;
+        self.doc.edit(|m| m.set_layout(layout).then_some(()));
+        Ok(self.state())
+    }
+
+    /// The style holds for the branch and everything under it.
+    fn set_branch_style(&mut self, a: &Value) -> Result<Value, String> {
+        let i = self.known(a)?;
+        let style: BranchStyle = choice(a, "style")?;
+        self.doc
+            .edit(|m| m.set_branch_style(i, style).then_some(()));
+        Ok(self.state())
+    }
+
+    /// Moves `dot` 0 or 1 of the branch that reaches a node to (x, y).
+    fn bend_branch(&mut self, a: &Value) -> Result<Value, String> {
+        let (i, dot) = (id(a, "id")?, id(a, "dot")? as usize);
+        let (x, y) = num(a, "x").zip(num(a, "y")).ok_or("missing 'x' or 'y'")?;
+        self.doc
+            .edit(|m| m.bend_branch(i, dot, Pt::new(x, y)).then_some(()))
+            .ok_or("this branch cannot be bent")?;
+        Ok(self.state())
+    }
+
+    fn unbend_branch(&mut self, a: &Value) -> Result<Value, String> {
+        let i = self.known(a)?;
+        self.doc.edit(|m| m.unbend_branch(i).then_some(()));
+        Ok(self.state())
     }
 
     fn known(&self, a: &Value) -> Result<u64, String> {
