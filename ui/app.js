@@ -111,6 +111,8 @@ function render() {
   updateLinkBar();
   updateImageBar();
   updateNotePanel();
+  drawFound();
+  if (search.open && search.seen !== S) refreshSearch({ keep: true });
 }
 
 function drawNode(n) {
@@ -258,7 +260,7 @@ function updateNotePanel() {
   panel.hidden = !noteOpen;
   $('f-note').classList.toggle('on', noteOpen);
   if (!noteOpen) return;
-  panel.style.top = $('toolbar').getBoundingClientRect().bottom + 8 + 'px';
+  panel.style.top = belowBars() + 'px';
   if (pad.id !== sel) keepNote();
   const n = sel === null ? null : nodeById(sel), text = signOf(n, 'Note');
   // What is being written stays, whatever else is drawn again.
@@ -269,7 +271,129 @@ function updateNotePanel() {
   box.disabled = !n;
   box.placeholder = n ? 'Write a note' : 'Select a node to see its note';
   $('np-node').textContent = n ? n.text.replace(/\s+/g, ' ') : '';
+  markNote(false);
 }
+// ---------- Search ----------
+const search = { open: false, found: [], cur: -1, id: null, seen: null };
+const words = $('s-words');
+// Where panels on the right can start: under the toolbar and the search box.
+function belowBars() {
+  const bar = $('searchbar');
+  return (bar.hidden ? $('toolbar') : bar).getBoundingClientRect().bottom + 8;
+}
+function openSearch() {
+  if (editing) commitEdit();
+  keepNote();
+  search.open = true;
+  const bar = $('searchbar');
+  bar.hidden = false;
+  bar.style.top = $('toolbar').getBoundingClientRect().bottom + 8 + 'px';
+  $('b-search').classList.add('on');
+  words.focus(); words.select();
+  refreshSearch({ keep: true });
+  updateNotePanel();
+}
+function closeSearch() {
+  Object.assign(search, { open: false, found: [], cur: -1, seen: null });
+  $('searchbar').hidden = true;
+  $('b-search').classList.remove('on');
+  words.blur();
+  drawFound(); updateNotePanel();
+}
+// Asks Rust for the results. While typing the first one is chosen at once,
+// from the selected node on; when the map changes the current one stays.
+async function refreshSearch({ go = false, keep = false } = {}) {
+  if (!search.open) return;
+  const typed = words.value, seen = S, from = keep ? search.id : sel;
+  let r = { found: [], start: 0 };
+  if (typed.trim()) {
+    try {
+      await queue; // after the edits sent before
+      r = await call('search', from === null ? { words: typed } : { words: typed, from });
+    } catch (e) {
+      toast(String(e.message || e));
+      return;
+    }
+  }
+  if (!search.open || words.value !== typed) return; // typed on meanwhile
+  search.seen = seen;
+  search.found = r.found;
+  const still = r.found.findIndex((f) => f.id === search.id);
+  search.cur = keep && still >= 0 ? still : r.found.length ? r.start : -1;
+  if (!keep || still < 0) search.id = r.found[search.cur]?.id ?? null;
+  $('s-count').textContent = r.found.length ? `${search.cur + 1} of ${r.found.length}` : typed.trim() ? 'No results' : '';
+  if (go && search.cur >= 0) await goToResult(search.cur);
+  else { drawFound(); markNote(false); }
+}
+async function goToResult(i) {
+  const f = search.found[i];
+  if (!f) return;
+  search.cur = i; search.id = f.id;
+  $('s-count').textContent = `${i + 1} of ${search.found.length}`;
+  // Hidden in a folded branch: the folds above it open, in one step.
+  if (!nodeById(f.id) && !await act('reveal', { id: f.id })) return;
+  if (search.id !== f.id) return;
+  sel = f.id; render();
+  ensureVisible(f.id);
+  markNote(true);
+}
+function stepResult(by) {
+  const n = search.found.length;
+  if (n) goToResult(search.cur < 0 ? 0 : (search.cur + by + n) % n);
+}
+// Rings around the results in sight: around the node, or around its sign when
+// the words are only in the note or the address.
+function drawFound() {
+  world.querySelector('.found-rings')?.remove();
+  if (!search.open || !search.found.length) return;
+  const g = el('g', { class: 'found-rings' }, world);
+  search.found.forEach((f, i) => {
+    const n = nodeById(f.id);
+    if (!n) return;
+    const sign = f.text ? null : n.signs.find((s) => s.kind === (f.note.length ? 'Note' : 'Web'));
+    const r = sign ? sign.rect : n.rect, pad = sign ? 4 : 8;
+    el('rect', { x: r.cx - r.w / 2 - pad, y: r.cy - r.h / 2 - pad, width: r.w + pad * 2, height: r.h + pad * 2,
+      rx: sign ? 6 : 12, class: i === search.cur ? 'found cur' : 'found' }, g);
+  });
+}
+// Marks the words in the note on show, behind its text, if it is as in the map.
+function markNote(scroll) {
+  const marks = $('np-marks'), box = $('np-text');
+  const f = search.open && noteOpen && pad.id !== null && box.value === pad.text
+    ? search.found.find((x) => x.id === pad.id) : null;
+  if (!f?.note.length) { marks.replaceChildren(); return; }
+  const chars = Array.from(box.value), parts = [];
+  let at = 0;
+  for (const [a, b] of f.note) {
+    parts.push(chars.slice(at, a).join(''));
+    const m = document.createElement('mark');
+    m.textContent = chars.slice(a, b).join('');
+    parts.push(m);
+    at = b;
+  }
+  parts.push(chars.slice(at).join('') + '\n');
+  marks.replaceChildren(...parts);
+  if (scroll && search.found[search.cur]?.id === pad.id) {
+    box.scrollTop = Math.max(0, marks.querySelector('mark').offsetTop - 24);
+  }
+  marks.scrollTop = box.scrollTop;
+}
+$('np-text').addEventListener('scroll', () => { $('np-marks').scrollTop = $('np-text').scrollTop; });
+$('np-text').addEventListener('input', () => markNote(false));
+$('b-search').onclick = () => (search.open ? closeSearch() : openSearch());
+$('s-close').onclick = closeSearch;
+$('s-next').onclick = () => stepResult(1);
+$('s-prev').onclick = () => stepResult(-1);
+words.addEventListener('input', () => refreshSearch({ go: true }));
+const isFindKey = (e) => (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f';
+$('searchbar').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSearch(); }
+  else if (e.key === 'Enter' && e.target === words) { e.preventDefault(); e.stopPropagation(); stepResult(e.shiftKey ? -1 : 1); }
+  else if (isFindKey(e)) { e.preventDefault(); e.stopPropagation(); words.select(); }
+  else ownKeys(e);
+});
+$('searchbar').addEventListener('paste', (e) => e.stopPropagation());
+
 // What the panel takes from the right side of the window.
 const noteRoom = () => (noteOpen ? $('notepanel').offsetWidth + 10 : 0);
 function openNote() {
@@ -289,7 +413,7 @@ $('np-close').onclick = closeNote;
 // Keys in a box of text stay there, except those of the files.
 function ownKeys(e) {
   const mod = e.ctrlKey || e.metaKey;
-  if (!(mod && 'son'.includes(e.key.toLowerCase()))) e.stopPropagation();
+  if (!(mod && 'sonf'.includes(e.key.toLowerCase()))) e.stopPropagation();
 }
 $('notepanel').addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeNote(); } else ownKeys(e);
@@ -1728,6 +1852,7 @@ editor.addEventListener('keydown', (e) => {
   const mark = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && MARK_KEYS[e.key.toLowerCase()];
   if (mark) { e.preventDefault(); toggleMark(mark); }
   else if (fileKey(e)) return;
+  else if (isFindKey(e)) { e.preventDefault(); openSearch(); }
   else if (e.key === 'Escape') { e.preventDefault(); if (menuOpen) { closeMenu(); placeMathBar(); } else cancelEdit(); }
   else if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); document.execCommand('insertParagraph'); }
   else if (e.key === 'Enter') {
@@ -1914,6 +2039,8 @@ async function replaceMap(cmd, args) {
   const st = await act(cmd, args);
   if (!st) return false; // unreadable file: the current map stays
   sel = null; selLink = null; selFree = null;
+  words.value = ''; search.id = null; // nothing is kept between maps
+  if (search.open) closeSearch();
   render(); fit();
   return true;
 }
@@ -2089,6 +2216,7 @@ function onKey(e) {
     if (k !== 'tab' && k !== 'enter') e.preventDefault();
     return;
   }
+  if (isFindKey(e)) { e.preventDefault(); if (!e.repeat) openSearch(); return; }
   if (editing) return;
   const mod = e.ctrlKey || e.metaKey;
   if (fileKey(e)) return;

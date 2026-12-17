@@ -97,7 +97,7 @@ system font; outside the formula they use the font of the node.
 ## Develop
 
 ```
-cargo test                                              # 206 tests
+cargo test                                              # 212 tests
 cargo run -p mindmap_api --example dev_server           # UI at http://127.0.0.1:5173
 cargo run -p mindmap_io --example sample -- out.svg     # render a sample map
 ```
@@ -125,7 +125,7 @@ tauri build
 ## Shortcuts
 
 Tab add branch, Enter add sibling, C add a second central idea, F2 or double click edit, Delete remove, I add a picture as a node under the selected one, Shift+I place a free picture,
-Space fold, Ctrl or Cmd Z / Y undo and redo, S save, O open, N new, 0 fit.
+Space fold, Ctrl or Cmd F search, Ctrl or Cmd Z / Y undo and redo, S save, O open, N new, 0 fit.
 Drag a node to move it with its subtree. Shift plus drop on another node
 re-parents it. Wheel zooms, dragging the background pans.
 
@@ -174,6 +174,14 @@ A node shows a small sign for each, after its text. Rest the pointer on it to
 read the note or the address, click it to open them. Addresses open in the
 browser of the computer, only after a click, and only if they are http, https or
 mailto. Both are in the SVG, Markdown and OPML exports, and OPML reads them back.
+
+## Search
+
+Ctrl or Cmd with F, or the Search button, opens a box at the top right. It finds
+words in the texts of the nodes, in their notes and in their web addresses, also
+in folded branches, without minding capitals and accents. Enter and Shift+Enter
+go from one result to the next; going to one in a folded branch opens it. Esc
+closes the box.
 
 ## Pictures
 

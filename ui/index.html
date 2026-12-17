@@ -35,6 +35,7 @@
     <button id="b-layout" title="Main branches all around the central idea, or in two columns">Radial</button>
     <button id="b-clean" title="Remove moves and bends made by hand">Clean up</button>
     <button id="b-fit" title="Fit map to window (Ctrl+0)">Fit</button>
+    <button id="b-search" title="Find words in texts, notes and addresses (Ctrl+F)">Search</button>
     <button id="b-dark" title="Toggle dark mode">Dark</button>
   </div>
   <div class="group">
@@ -121,9 +122,20 @@
   <button id="w-remove" title="Remove the address">Remove</button>
 </div>
 
+<div id="searchbar" role="search" hidden>
+  <input type="text" id="s-words" maxlength="1000" placeholder="Search" aria-label="Words to find" autocomplete="off" spellcheck="false">
+  <span id="s-count" aria-live="polite"></span>
+  <button id="s-prev" title="Previous (Shift+Enter)" aria-label="Previous">&#8593;</button>
+  <button id="s-next" title="Next (Enter)" aria-label="Next">&#8595;</button>
+  <button id="s-close" title="Close (Esc)" aria-label="Close">&times;</button>
+</div>
+
 <aside id="notepanel" aria-label="Note" hidden>
   <div class="np-head"><b>Note</b><span id="np-node"></span><button id="np-close" title="Close (Esc)" aria-label="Close">&times;</button></div>
-  <textarea id="np-text" maxlength="20000" aria-label="Text of the note"></textarea>
+  <div class="np-wrap">
+    <div id="np-marks" aria-hidden="true"></div>
+    <textarea id="np-text" maxlength="20000" aria-label="Text of the note"></textarea>
+  </div>
 </aside>
 
 <div id="linkbar" hidden>
@@ -190,7 +202,7 @@
 <div id="toast" hidden></div>
 <input type="file" id="file-input" hidden>
 <input type="file" id="img-input" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" hidden>
-<div id="help">Tab: add branch &nbsp; Enter: sibling &nbsp; C: second central idea &nbsp; F2 or double click: edit, with formatting, lists and formulas &nbsp; Drag: move &nbsp; Drag a dot on a branch: bend it, double click: undo the bend &nbsp; Shift+drop on a node: re-parent &nbsp; Arrows: select &nbsp; Alt+arrows: change order or side &nbsp; Ctrl+C, X, V, D: copy, cut, paste, duplicate a branch &nbsp; L: link two nodes &nbsp; N: note &nbsp; K: web address &nbsp; I: picture node &nbsp; Shift+I: free picture, or paste or drop an image &nbsp; Drag a corner dot to resize a picture &nbsp; Wheel: zoom &nbsp; Drag background: pan &nbsp; Select a link: drag its dot to bend, drag an end onto another node to reattach</div>
+<div id="help">Tab: add branch &nbsp; Enter: sibling &nbsp; C: second central idea &nbsp; F2 or double click: edit, with formatting, lists and formulas &nbsp; Drag: move &nbsp; Drag a dot on a branch: bend it, double click: undo the bend &nbsp; Shift+drop on a node: re-parent &nbsp; Arrows: select &nbsp; Alt+arrows: change order or side &nbsp; Ctrl+C, X, V, D: copy, cut, paste, duplicate a branch &nbsp; L: link two nodes &nbsp; Ctrl+F: search &nbsp; N: note &nbsp; K: web address &nbsp; I: picture node &nbsp; Shift+I: free picture, or paste or drop an image &nbsp; Drag a corner dot to resize a picture &nbsp; Wheel: zoom &nbsp; Drag background: pan &nbsp; Select a link: drag its dot to bend, drag an end onto another node to reattach</div>
 <script src="app.js"></script>
 </body>
 </html>

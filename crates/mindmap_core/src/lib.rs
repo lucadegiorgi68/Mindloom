@@ -16,6 +16,7 @@ pub mod notes;
 pub mod organic;
 pub mod rich;
 pub mod scene;
+pub mod search;
 
 pub use branches::Direction;
 pub use curve::Bend;

@@ -422,7 +422,62 @@ New dependency
 
 Out of scope: formatting, pictures and formulas in a note, several addresses on
 one node, addresses in the middle of a text, links to files on the computer or to
-other maps, searching in notes.
+other maps.
+
+## Search (implemented)
+Goal: in a large map, any word can be found in a moment, also when it is hidden
+in a note or in a folded branch.
+
+Opening and typing
+* Ctrl or Cmd with F, or the Search button of the toolbar, opens a search box at
+  the top of the window, with the number of results and the buttons Previous,
+  Next and Close. While editing a label or a note, the text is confirmed first.
+* The search starts while typing. An empty box finds nothing.
+* Capitals and accents do not count: "citta" finds "Città", "CITTÀ" and
+  "città". The words are found anywhere, also inside other words. Blanks count
+  as one.
+
+Where it looks
+* In the text of every node, captions included, with formulas as they are
+  written (the LaTeX source). In the note and in the web address of every node.
+* In every tree of the map, folded branches included.
+* Not in icon names, pictures, links between nodes or the names of colours.
+
+Results
+* Each node is one result, wherever the words are found in it. Results follow
+  the order of the map: central ideas in their order, and in each tree a node
+  comes before its children, as in the outline export.
+* The box shows "3 of 12", or "No results". After the last result Next goes back
+  to the first.
+* Enter or Next goes to the next result, Shift+Enter or Previous to the one
+  before. The first one is chosen at once while typing, starting from the
+  selected node.
+* Every node with a result has a clear ring around it; the current one is also
+  selected. The view pans just enough to show it, without changing zoom.
+* When the words are only in the note, the note sign of the node is ringed and
+  the note panel, if it is open, shows the note with the words marked. When they
+  are only in the address, the link sign is ringed.
+* A result inside a folded branch is counted. Going to it opens the folds above
+  it: this changes the map and is one undo step, as folding by hand.
+* Results follow the map: adding, changing or deleting text while the box is open
+  updates them, and the current result stays if it still is one.
+
+Closing
+* Esc or Close closes the box and removes the rings. The current result stays
+  selected. Opening the box again shows the last words, all selected.
+* The box remembers nothing between maps or between starts of the app.
+
+What does not change
+* Searching is not a change to the map, except for the opened folds. Nothing of it
+  is saved in the `.mindloom` file or in the exports.
+* With the box open, the map can still be used: keys typed in the box stay in it,
+  except those of the files.
+
+Out of scope: replacing text, whole words only, matching capitals, regular
+expressions, searching in several maps or files, showing only the results and
+hiding the rest of the map.
+
+The `.mindloom` format does not change.
 
 ## Display options
 View (mind map, task board, whiteboard), dyslexia mode, large controls, map
@@ -456,6 +511,7 @@ duplicate, delete.
 | Filled shapes, icons beside the text | done |
 | Other branch styles: dashed, wavy, zigzag, arrow | later |
 | Notes and web links on nodes | done |
+| Search in texts, notes and addresses | done |
 | Task check marks, branch labels | next |
 | Themes, branch thickness slider, shadows, background, auto focus | next |
 | PNG and PDF export, templates, folders | later |

@@ -5,6 +5,7 @@ mod branches;
 mod decor;
 mod files;
 mod notes;
+mod search;
 pub use mindmap_io::files::write_file;
 
 use mindmap_core::content::{self, Formula, Segment};
@@ -131,6 +132,9 @@ impl Session {
             return done;
         }
         if let Some(done) = self.note_command(cmd, a) {
+            return done;
+        }
+        if let Some(done) = self.search_command(cmd, a) {
             return done;
         }
         match cmd {
