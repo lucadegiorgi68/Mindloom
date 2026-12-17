@@ -32,7 +32,8 @@
     <button id="b-img-free" title="Place a picture on the canvas on its own (Shift+I)">Free image</button>
   </div>
   <div class="group">
-    <button id="b-clean" title="Remove manual moves, restore automatic layout">Clean up</button>
+    <button id="b-layout" title="Main branches all around the central idea, or in two columns">Radial</button>
+    <button id="b-clean" title="Remove moves and bends made by hand">Clean up</button>
     <button id="b-fit" title="Fit map to window (Ctrl+0)">Fit</button>
     <button id="b-dark" title="Toggle dark mode">Dark</button>
   </div>
@@ -60,6 +61,11 @@
     <button data-shape="Cloud" title="Cloud"><svg viewBox="0 0 28 20"><path d="M7 16 C2 16 2 9 7 9 C7 3 15 2 17 7 C22 4 26 9 22 12 C26 15 22 17 19 16 Z"/></svg></button>
     <button data-shape="Bubble" title="Speech bubble"><svg viewBox="0 0 28 20"><path d="M6 3 H22 A4 4 0 0 1 26 7 V10 A4 4 0 0 1 22 14 H11 L6 18 L7 14 H6 A4 4 0 0 1 2 10 V7 A4 4 0 0 1 6 3 Z"/></svg></button>
     <button data-shape="Marker" title="Marker frame"><svg viewBox="0 0 28 20"><path d="M4 5 C10 2 18 3 24 4 C27 8 26 13 24 16 C17 18 10 17 4 16 C2 12 3 8 5 5 C8 3 12 4 15 4" stroke-width="3"/></svg></button>
+  </div>
+  <div class="seg" id="f-branch">
+    <button data-style="Organic" title="Branch from thick to thin"><svg viewBox="0 0 28 16"><path class="head" d="M2 2 C12 2 14 12 26 12 C14 14 10 8 2 8 Z"/></svg></button>
+    <button data-style="Dotted" title="Dotted branch"><svg viewBox="0 0 28 16"><path d="M3 4 C12 4 15 12 25 12" stroke-width="3" stroke-dasharray="0.1 5"/></svg></button>
+    <button data-style="Straight" title="Straight branch"><svg viewBox="0 0 28 16"><path class="head" d="M2 2 L26 12 L2 7 Z"/></svg></button>
   </div>
   <button id="f-image" title="Put a picture in this node">Image</button>
   <button id="f-bold" title="Bold"><b>B</b></button>
@@ -148,7 +154,7 @@
 <div id="toast" hidden></div>
 <input type="file" id="file-input" hidden>
 <input type="file" id="img-input" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" hidden>
-<div id="help">Tab: add branch &nbsp; Enter: sibling &nbsp; C: second central idea &nbsp; F2 or double click: edit, with formatting, lists and formulas &nbsp; Drag: move &nbsp; Shift+drop on a node: re-parent &nbsp; Arrows: select &nbsp; Alt+arrows: change order or side &nbsp; Ctrl+C, X, V, D: copy, cut, paste, duplicate a branch &nbsp; L: link two nodes &nbsp; I: picture node &nbsp; Shift+I: free picture, or paste or drop an image &nbsp; Drag a corner dot to resize a picture &nbsp; Wheel: zoom &nbsp; Drag background: pan &nbsp; Select a link: drag its dot to bend, drag an end onto another node to reattach</div>
+<div id="help">Tab: add branch &nbsp; Enter: sibling &nbsp; C: second central idea &nbsp; F2 or double click: edit, with formatting, lists and formulas &nbsp; Drag: move &nbsp; Drag a dot on a branch: bend it, double click: undo the bend &nbsp; Shift+drop on a node: re-parent &nbsp; Arrows: select &nbsp; Alt+arrows: change order or side &nbsp; Ctrl+C, X, V, D: copy, cut, paste, duplicate a branch &nbsp; L: link two nodes &nbsp; I: picture node &nbsp; Shift+I: free picture, or paste or drop an image &nbsp; Drag a corner dot to resize a picture &nbsp; Wheel: zoom &nbsp; Drag background: pan &nbsp; Select a link: drag its dot to bend, drag an end onto another node to reattach</div>
 <script src="app.js"></script>
 </body>
 </html>

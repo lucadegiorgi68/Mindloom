@@ -232,6 +232,70 @@ branch between two siblings with the mouse.
 
 The `.mindloom` format does not change.
 
+## Radial layout and branch shape (implemented)
+Goal: a map grows all around its central idea, and each branch can be given the
+curve and the line the user wants.
+
+Radial layout
+* A map has one of two layouts, chosen with a button in the toolbar: Radial or
+  Columns, which is the layout used so far. It holds for every central idea of
+  the map.
+* New maps and imported outlines start as Radial. Maps saved before open in
+  Columns and look exactly as they did.
+* In Radial the main branches spread around the central idea, also above and
+  below it. Each still belongs to the left or the right side, and its order on
+  that side goes from top to bottom.
+* On each side the main branches follow an arc: the middle ones sit further out,
+  the first and the last closer to the centre line. With one branch on a side it
+  sits level with the central idea.
+* A main branch leaves the frame at the point that faces its label, so the high
+  ones start from the top edge and the low ones from the bottom edge. It reaches
+  the label horizontally, as now.
+* From the main branches outwards nothing changes: children grow away from the
+  centre, and every text stays horizontal on its underline.
+* Without moves by hand, nodes never overlap and main branches never cross each
+  other, whatever the size of texts and pictures. Trees of different central
+  ideas keep their distance.
+* The layout is automatic: adding, folding or deleting makes room or closes it.
+  The same map always gives the same drawing.
+* Arrow keys, order, change of side and dragging work as in Columns.
+* Changing layout is one undo step. Moves by hand are kept, measured from the new
+  automatic places; Clean up removes them.
+
+Control points
+* With a node selected, the branch that reaches it shows two dots, one near its
+  start and one near its end. Dragging a dot bends the branch; the two ends and
+  the underline stay where they are. One drag is one undo step.
+* A central idea has no dots, because no branch reaches it.
+* The bend is relative to the two ends: it follows the nodes when they move, and
+  is mirrored when the branch changes side. A dot cannot go further from the
+  branch than one and a half times its length.
+* A double click on either dot gives the branch its automatic curve back. Clean
+  up does it for the whole map, together with the moves by hand.
+* Copies and duplicates keep the bends inside the branch. Re-parenting and
+  pasting give the branch that is moved its automatic curve.
+
+Branch style
+* With a node selected, the format bar offers three lines for its branch:
+  Organic (thick to thin, the default), Dotted and Straight.
+* The choice holds for the branch and everything under it, so a whole part of the
+  map changes at once; a smaller part can then be changed again. On a central
+  idea it holds for its whole tree. It is one undo step.
+* New nodes take the style of their parent. Re-parented and pasted branches keep
+  their own.
+* Straight is a real straight line up to the label, still thinner at the tip. It
+  has no dots; a bend given before comes back with another style.
+
+Saving and export
+* Layout, bends and styles are saved in the `.mindloom` file as additions: older
+  files open as before. An older version of the app can still open a new file,
+  but ignores the layout and the bends, and loses them if it saves.
+* All of it is in the SVG export. Markdown and OPML do not change.
+
+Out of scope: text that follows the curve or is rotated, more than two dots per
+branch, other lines (dashed, wavy, zigzag, arrows), thickness chosen by hand, a
+different layout for each central idea.
+
 ## Display options
 View (mind map, task board, whiteboard), dyslexia mode, large controls, map
 theme, auto layout, control points, auto focus (off, on, on plus), branch
@@ -260,7 +324,8 @@ duplicate, delete.
 | Font and size on single words, alignment of single lines | done |
 | File safety: current file, unsaved changes, safe writing, recovery after a crash, recent files | done |
 | Reorganising branches: arrow keys, order of siblings, change of side, copy, cut, paste, duplicate | done |
-| Branch styles beyond tapered, dotted, straight; control points | next |
+| Radial layout, control points, choice between organic, dotted and straight branches | done |
+| Other branch styles: dashed, wavy, zigzag, arrow | later |
 | Notes, task check marks, branch labels | next |
 | Themes, branch thickness slider, shadows, background, auto focus | next |
 | PNG and PDF export, templates, folders | later |

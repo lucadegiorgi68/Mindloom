@@ -1,4 +1,5 @@
 use crate::content;
+use crate::curve::Bend;
 use crate::formula::FormulaRender;
 use crate::rich::{Align, ListKind, Span};
 use serde::{Deserialize, Serialize};
@@ -30,6 +31,16 @@ pub enum BranchStyle {
     Organic,
     Dotted,
     Straight,
+}
+
+/// Where the main branches go around a central idea.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MapLayout {
+    /// One column on each side. Older files, which do not say, have this.
+    #[default]
+    Columns,
+    /// On an arc on each side, also above and below.
+    Radial,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,6 +144,10 @@ pub struct Node {
     pub side: Side,
     pub shape: Shape,
     pub branch_style: BranchStyle,
+    /// Curve given by hand to the branch that reaches this node. None, as in
+    /// older files, is the automatic one.
+    #[serde(default)]
+    pub bend: Option<Bend>,
     /// Hex colour such as "#ff6b6b". None means inherit from parent.
     pub color: Option<String>,
     /// Manual drag offset applied on top of the automatic layout.
@@ -185,6 +200,7 @@ impl Node {
             side,
             shape: Shape::None,
             branch_style: BranchStyle::Organic,
+            bend: None,
             color: None,
             dx: 0.0,
             dy: 0.0,
@@ -211,6 +227,8 @@ pub struct MindMap {
     pub next_id: NodeId,
     pub dark_mode: bool,
     pub auto_layout: bool,
+    #[serde(default)]
+    pub layout: MapLayout,
     /// Relations between nodes. Older files lack this.
     #[serde(default)]
     pub links: Vec<Link>,
@@ -256,6 +274,7 @@ impl MindMap {
             next_id: 2,
             dark_mode: false,
             auto_layout: true,
+            layout: MapLayout::Radial,
             links: vec![],
             extra_roots: vec![],
             assets: BTreeMap::new(),
@@ -342,8 +361,9 @@ impl MindMap {
         let id = self.next_id;
         self.next_id += 1;
         let mut n = Node::new(id, text, Some(parent), side);
-        // New branches inherit their parent's typeface.
+        // New branches inherit their parent's typeface and line.
         n.font = self.nodes[&parent].font.clone();
+        n.branch_style = self.nodes[&parent].branch_style;
         if is_root {
             // Each main branch gets its own colour from the palette.
             n.color = Some(PALETTE[(p.children.len()) % PALETTE.len()].to_string());
@@ -457,6 +477,7 @@ impl MindMap {
         n.parent = Some(new_parent);
         n.dx = 0.0;
         n.dy = 0.0;
+        n.bend = None;
         // The moved branch adopts the colour of its new home. Under a main
         // branch it simply inherits; directly under the central idea it
         // becomes a main branch with the next free palette colour.
@@ -485,6 +506,9 @@ impl MindMap {
     fn set_side_recursive(&mut self, id: NodeId, side: Side) {
         let kids = {
             let n = self.nodes.get_mut(&id).unwrap();
+            if n.side != side {
+                n.bend = n.bend.map(Bend::mirrored);
+            }
             n.side = side;
             n.children.clone()
         };

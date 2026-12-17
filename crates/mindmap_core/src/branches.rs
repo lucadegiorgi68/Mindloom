@@ -1,8 +1,11 @@
 //! Reorganising a map: moving the selection, changing the order and the side
 //! of branches, and copying them.
+use crate::curve::{branch_curve, Bend};
+use crate::geom::Pt;
 use crate::layout::layout;
 use crate::model::{
-    clamp_image_width, Link, MindMap, NodeId, NodeImage, Shape, Side, CENTRAL_COLORS, PALETTE,
+    clamp_image_width, BranchStyle, Link, MapLayout, MindMap, NodeId, NodeImage, Shape, Side,
+    CENTRAL_COLORS, PALETTE,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -190,7 +193,7 @@ impl MindMap {
         self.is_central(parent).then_some(parent)
     }
 
-    /// Puts a whole branch on a side. Moves by hand are mirrored.
+    /// Puts a whole branch on a side. Moves and bends by hand are mirrored.
     fn turn(&mut self, id: NodeId, side: Side) {
         let mut stack = vec![id];
         while let Some(i) = stack.pop() {
@@ -198,6 +201,7 @@ impl MindMap {
                 if n.side != side {
                     n.side = side;
                     n.dx = -n.dx;
+                    n.bend = n.bend.map(Bend::mirrored);
                 }
                 stack.extend(n.children.iter().copied());
             }
@@ -209,6 +213,73 @@ impl MindMap {
             n.dx = 0.0;
             n.dy = 0.0;
         }
+    }
+
+    // ---------- Shape ----------
+
+    /// False if the map has this layout already.
+    pub fn set_layout(&mut self, layout: MapLayout) -> bool {
+        let changed = self.layout != layout;
+        self.layout = layout;
+        changed
+    }
+
+    /// Draws a branch and everything under it with another line. False if it
+    /// is all like that already.
+    pub fn set_branch_style(&mut self, id: NodeId, style: BranchStyle) -> bool {
+        let mut changed = false;
+        let mut stack = vec![id];
+        while let Some(i) = stack.pop() {
+            if let Some(n) = self.nodes.get_mut(&i) {
+                changed |= n.branch_style != style;
+                n.branch_style = style;
+                stack.extend(n.children.iter().copied());
+            }
+        }
+        changed
+    }
+
+    /// Moves one of the two dots (0 or 1) of the branch that reaches a node.
+    /// False if it has none: a central idea, a straight or a hidden branch.
+    pub fn bend_branch(&mut self, id: NodeId, dot: usize, to: Pt) -> bool {
+        let Some(curve) = branch_curve(self, &layout(self), id) else {
+            return false;
+        };
+        if curve.style == BranchStyle::Straight || !to.x.is_finite() || !to.y.is_finite() {
+            return false;
+        }
+        let mut dots = curve.dots();
+        let Some(d) = dots.get_mut(dot) else {
+            return false;
+        };
+        *d = to;
+        let [a, .., b] = curve.points;
+        match self.nodes.get_mut(&id) {
+            Some(n) => {
+                n.bend = Some(Bend::from_dots(a, b, dots));
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Gives a branch its automatic curve back. False if it has it already.
+    pub fn unbend_branch(&mut self, id: NodeId) -> bool {
+        self.nodes
+            .get_mut(&id)
+            .is_some_and(|n| n.bend.take().is_some())
+    }
+
+    /// Takes away every move and bend made by hand. False if there are none.
+    pub fn clean_up(&mut self) -> bool {
+        let mut changed = false;
+        for n in self.nodes.values_mut() {
+            changed |= n.dx != 0.0 || n.dy != 0.0 || n.bend.is_some();
+            n.dx = 0.0;
+            n.dy = 0.0;
+            n.bend = None;
+        }
+        changed
     }
 
     // ---------- Copies ----------
@@ -252,6 +323,7 @@ impl MindMap {
         let slot = home.children.len() - 1;
         self.turn(id, side);
         self.reset_offset(id);
+        self.unbend_branch(id);
         // Same rule as a branch that changes parent.
         self.clear_colors(id);
         if central {
@@ -263,6 +335,7 @@ impl MindMap {
     fn paste_central(&mut self, branch: &MindMap) -> Option<NodeId> {
         let id = self.graft(branch, None)?;
         self.reset_offset(id);
+        self.unbend_branch(id);
         let color = CENTRAL_COLORS[self.extra_roots.len() % CENTRAL_COLORS.len()];
         let n = self.nodes.get_mut(&id)?;
         n.color = Some(color.to_string());

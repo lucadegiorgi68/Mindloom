@@ -78,6 +78,7 @@ function applyView() {
 function render() {
   document.body.classList.toggle('dark', S.scene.dark_mode);
   $('b-dark').classList.toggle('on', S.scene.dark_mode);
+  $('b-layout').classList.toggle('on', S.layout === 'Radial');
   $('b-undo').disabled = !S.can_undo;
   $('b-redo').disabled = !S.can_redo;
   $('title').textContent = (S.modified ? '\u25cf ' : '') + S.title;
@@ -104,6 +105,7 @@ function render() {
   drawSelection();
   drawImageHandles();
   drawLinkHandles();
+  drawBranchDots();
   updateFormatBar();
   updateLinkBar();
   updateImageBar();
@@ -784,6 +786,31 @@ async function finishLink(target) {
   if (st) { sel = null; selLink = st.new_link; render(); }
 }
 
+// ---------- Bending branches ----------
+// The branch that reaches the selected node shows two dots to drag.
+const bentBranch = () => (sel === null ? null : S.scene.branches.find((b) => b.to === sel && b.dots));
+function drawBranchDots() {
+  const b = bentBranch();
+  if (!b || editing) return;
+  b.dots.forEach((p, i) => el('circle', { class: 'bd', cx: p.x, cy: p.y, r: 6, 'data-bd': i }, world));
+}
+// The curve through the dots, drawn while one moves. Rust shapes the real one.
+function previewBend(b, dots) {
+  world.querySelector('.lh-preview')?.remove();
+  const at = (k) => {
+    const r1 = 27 * dots[0][k] - 8 * b.start[k] - b.end[k], r2 = 27 * dots[1][k] - b.start[k] - 8 * b.end[k];
+    return [(2 * r1 - r2) / 18, (2 * r2 - r1) / 18];
+  };
+  const [x1, x2] = at('x'), [y1, y2] = at('y');
+  const path = el('path', { class: 'lh-preview', fill: 'none',
+    d: `M${b.start.x} ${b.start.y} C${x1} ${y1} ${x2} ${y2} ${b.end.x} ${b.end.y}` });
+  world.insertBefore(path, world.querySelector('.bd'));
+  world.querySelectorAll('.bd').forEach((c, i) => { c.setAttribute('cx', dots[i].x); c.setAttribute('cy', dots[i].y); });
+}
+for (const b of document.querySelectorAll('#f-branch button')) {
+  b.onclick = () => sel !== null && act('set_branch_style', { id: sel, style: b.dataset.style });
+}
+
 // ---------- Format bar ----------
 for (const c of PALETTE) {
   const i = document.createElement('i');
@@ -847,6 +874,7 @@ function updateFormatBar() {
   if (bar.hidden) { updateBackgroundPicker(null); return; }
   const m = meta(sel), n = nodeById(sel);
   for (const b of document.querySelectorAll('#shapes button')) b.classList.toggle('on', b.dataset.shape === m.shape);
+  for (const b of document.querySelectorAll('#f-branch button')) b.classList.toggle('on', b.dataset.style === m.branch_style);
   $('f-font').value = m.font;
   $('f-bold').classList.toggle('on', m.bold);
   $('f-italic').classList.toggle('on', m.italic);
@@ -892,6 +920,18 @@ svg.addEventListener('pointerdown', (e) => {
   if (b) {
     const corner = ih.getAttribute('data-ih').split(',').map(Number);
     drag = { kind: 'resize', b, corner, width: b.rect.w, moved: false, sx: e.clientX, sy: e.clientY };
+    return;
+  }
+  const bd = e.target.closest('[data-bd]');
+  if (bd && bentBranch()) {
+    const now = performance.now(), key = 'bend' + sel;
+    if (lastDown.id === key && now - lastDown.t < 400) {
+      lastDown = { id: -1, t: 0 };
+      act('unbend_branch', { id: sel });
+      return;
+    }
+    lastDown = { id: key, t: now };
+    drag = { kind: 'bend', id: sel, b: bentBranch(), dot: Number(bd.getAttribute('data-bd')), moved: false, sx: e.clientX, sy: e.clientY };
     return;
   }
   const lh = e.target.closest('[data-lh]');
@@ -943,6 +983,14 @@ svg.addEventListener('pointermove', (e) => {
   if (drag.kind === 'link') {
     if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
     if (drag.moved) previewLinkDrag(drag, toWorld(e.clientX, e.clientY));
+    return;
+  }
+  if (drag.kind === 'bend') {
+    if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+    if (!drag.moved) return;
+    const p = drag.b.dots[drag.dot];
+    drag.to = { x: p.x + dx / view.k, y: p.y + dy / view.k };
+    previewBend(drag.b, drag.b.dots.map((q, i) => (i === drag.dot ? drag.to : q)));
     return;
   }
   if (drag.kind === 'resize') {
@@ -1025,6 +1073,11 @@ svg.addEventListener('pointerup', async (e) => {
   const d = drag; drag = null;
   svg.classList.remove('panning');
   if (d && d.kind === 'link') { await finishLinkDrag(d, toWorld(e.clientX, e.clientY)); return; }
+  if (d && d.kind === 'bend') {
+    if (d.moved) lastDown = { id: -1, t: 0 }; // two quick drags are no double click
+    if (d.moved && !await act('bend_branch', { id: d.id, dot: d.dot, ...d.to })) render();
+    return;
+  }
   if (d && d.kind === 'resize') {
     if (d.moved && Math.round(d.width) !== Math.round(d.b.rect.w)) {
       await act('set_image_width', { kind: d.b.kind, id: d.b.id, width: d.width });
@@ -1760,6 +1813,7 @@ $('b-fold').onclick = () => sel !== null && act('toggle_collapse', { id: sel });
 $('b-link').onclick = startLink;
 $('b-clean').onclick = () => act('clean_up');
 $('b-fit').onclick = fit;
+$('b-layout').onclick = () => act('set_layout', { layout: S.layout === 'Radial' ? 'Columns' : 'Radial' });
 $('b-dark').onclick = () => act('set_dark', { on: !S.scene.dark_mode });
 $('b-export').onchange = (e) => { const f = e.target.value; e.target.value = ''; if (f) doExport(f).catch((x) => toast(String(x))); };
 
