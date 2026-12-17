@@ -161,6 +161,77 @@ opening a map by double clicking its file.
 
 The `.mindloom` format does not change.
 
+## Reorganising branches (implemented)
+Goal: rearranging a map that already exists is as quick as adding to it.
+
+A branch here is a node with everything under it, folded nodes included. A main
+branch hangs directly on a central idea. Every action below that changes the map
+is one undo step.
+
+Moving with the arrow keys
+* With a node selected, the arrow away from the central idea selects the child
+  nearest in height, the arrow towards it selects the parent. From a central
+  idea, left and right select the nearest main branch on that side.
+* Up and down select the next node above or below at the same level, on the same
+  side of the same tree, also across different parents. From a central idea they
+  go to the previous or next central idea.
+* With no node in that direction the selection stays. A folded branch is not
+  opened.
+* With nothing selected, any arrow selects the first central idea.
+* The view pans just enough to show the selected node, without changing zoom.
+* While editing, arrows move in the text as they do now. Selection is not a
+  change to the map.
+
+Order of siblings
+* Alt (Option on macOS) with up or down swaps the selected branch with the
+  sibling above or below. Main branches swap only with those on the same side.
+  At the end of the list nothing happens.
+* A branch moved this way returns to its automatic place, so the new order is
+  visible. Moves by hand inside it, and those of its siblings, are kept.
+* The order is also that of the Markdown and OPML exports.
+
+Side of a main branch
+* Dragging a main branch and dropping it with its centre beyond the centre of its
+  central idea moves it to that side, with everything under it. It stays where it
+  was dropped, and takes its place in the order of that side by height.
+* Alt with left or right does the same from the keyboard: the branch goes to its
+  automatic place, last on the new side. Towards the side it is already on,
+  nothing happens.
+* Moves by hand inside the branch are mirrored. Colour, text and links stay.
+* Other branches have no side of their own: dragging them only moves them, as
+  now, and Alt with left or right does nothing. Shift and drop still re-parents.
+
+Copy, cut, paste and duplicate
+* Ctrl or Cmd with C copies the selected branch, X cuts it, V pastes it, D
+  duplicates it.
+* A copy holds texts with their formatting and formulas, shapes, backgrounds,
+  pictures, folding, moves by hand inside the branch, and the links with both
+  ends in the branch. Links to the rest of the map are left out.
+* Paste adds the branch as the last child of the selected node, opening it if
+  it is folded. Colours follow the same rule as re-parenting: the branch takes
+  the colour of its new home, or the next palette colour as a main branch.
+* With nothing selected, the pasted branch becomes a new central idea.
+* Duplicate puts the copy right after the original, on the same side and with the
+  same colours, and leaves the clipboard alone. A duplicated central idea is a
+  new central idea.
+* The new branch is selected. The same copy can be pasted many times, also after
+  opening another map or in another Mindloom window.
+* The first central idea can be copied but not cut, as it cannot be deleted.
+  Cutting removes the branch only once the copy has succeeded.
+* In other programs the copy pastes as plain text, one node per line, indented
+  by level.
+* Pasting a picture keeps asking "Node" or "Free image". The clipboard holds one
+  thing, so the latest copy wins. While editing, these keys act on the text.
+* What arrives from the clipboard is checked like a file: formula drawings that
+  are not plain are dropped and rendered again, and unreadable content changes
+  nothing and shows a message.
+
+Out of scope: selecting several branches at once, copying links or free pictures
+on their own, turning text copied from other programs into branches, dropping a
+branch between two siblings with the mouse.
+
+The `.mindloom` format does not change.
+
 ## Display options
 View (mind map, task board, whiteboard), dyslexia mode, large controls, map
 theme, auto layout, control points, auto focus (off, on, on plus), branch
@@ -188,6 +259,7 @@ duplicate, delete.
 | Bold, italic, underline, strikethrough on single words, bulleted and numbered lists | done |
 | Font and size on single words, alignment of single lines | done |
 | File safety: current file, unsaved changes, safe writing, recovery after a crash, recent files | done |
+| Reorganising branches: arrow keys, order of siblings, change of side, copy, cut, paste, duplicate | done |
 | Branch styles beyond tapered, dotted, straight; control points | next |
 | Notes, task check marks, branch labels | next |
 | Themes, branch thickness slider, shadows, background, auto focus | next |

@@ -1,6 +1,6 @@
 # Mindloom: documento di passaggio
 
-Sta in `docs/HANDOFF.md`, insieme a `README.md` (il piano) e `docs/behaviour_spec.md` (la specifica). Aggiornato il 16 dicembre 2026.
+Sta in `docs/HANDOFF.md`, insieme a `README.md` (il piano) e `docs/behaviour_spec.md` (la specifica). Aggiornato il 17 dicembre 2026.
 
 ## Cos'è
 
@@ -39,6 +39,7 @@ Fatto:
 * Colore di sfondo del testo di un nodo: dalla barra formato, tinte tenui o colore libero, con opzione nessuno. Il testo diventa scuro o chiaro per restare leggibile.
 * Formattazione del testo: grassetto, corsivo, sottolineato e barrato anche su singole parole, elenchi puntati e numerati (un livello). Il testo resta semplice in `Node::text`; la formattazione sta accanto, in `spans` e `lists` (vedi `rich.rs`). Anche font e dimensione valgono sulle singole parole, e ogni riga ha il suo allineamento (`aligns`): sinistra, centro o destra. L'editor è un elemento `contenteditable` con un `div` per riga.
 * Sicurezza dei file: file corrente e "Salva con nome", segno e domanda sulle modifiche non salvate (anche alla chiusura della finestra), scrittura sicura, avviso se il file è cambiato altrove, copia di recupero e file recenti. Le revisioni stanno in `history.rs`, file e copie in `crates/mindmap_io/src/files.rs`, i comandi in `crates/mindmap_api/src/files.rs`. Funzionano solo con `Session::with_files`, usata dal guscio desktop: il dev server non tocca mai i file.
+* Riorganizzare i rami: frecce per spostare la selezione, Alt con le frecce per ordine e lato, cambio di lato trascinando oltre il centro, copia, taglia, incolla e duplica di un ramo intero. La logica sta in `crates/mindmap_core/src/branches.rs`, i comandi in `crates/mindmap_api/src/branches.rs`. Il ramo copiato viaggia negli appunti come HTML (attributo `data-mindloom`) e viene controllato quando si incolla.
 
 Prossimo:
 
@@ -59,6 +60,6 @@ Non previsto per ora: task board, whiteboard, idee con AI, collaborazione.
 ## Come riprendere
 
 1. Apri la cartella del progetto con Claude. `CLAUDE.md` viene letto da solo e importa piano, specifica e questo file.
-2. Esegui `cargo test` e controlla che i 150 test passino, oppure guarda la CI su GitHub.
+2. Esegui `cargo test` e controlla che i 167 test passino, oppure guarda la CI su GitHub.
 3. Avvia il dev server e apri la UI nel browser.
 4. Parti dal primo punto di "Prossimo", gli stili di ramo e i punti di controllo.

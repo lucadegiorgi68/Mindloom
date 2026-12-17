@@ -97,7 +97,7 @@ system font; outside the formula they use the font of the node.
 ## Develop
 
 ```
-cargo test                                              # 150 tests
+cargo test                                              # 167 tests
 cargo run -p mindmap_api --example dev_server           # UI at http://127.0.0.1:5173
 cargo run -p mindmap_io --example sample -- out.svg     # render a sample map
 ```
@@ -128,6 +128,17 @@ Tab add branch, Enter add sibling, C add a second central idea, F2 or double cli
 Space fold, Ctrl or Cmd Z / Y undo and redo, S save, O open, N new, 0 fit.
 Drag a node to move it with its subtree. Shift plus drop on another node
 re-parents it. Wheel zooms, dragging the background pans.
+
+## Reorganising branches
+
+The arrow keys move the selection. With Alt (Option on macOS), up and down change
+the order of a branch among its siblings, left and right send a main branch to the
+other side; dragging a main branch beyond the centre does the same.
+
+Ctrl or Cmd with C, X, V and D copy, cut, paste and duplicate a whole branch, with
+its formatting, pictures, formulas and inner links. It can be pasted in another
+map or window; with nothing selected it becomes a new central idea. Other
+programs receive an indented outline.
 
 ## Pictures
 
