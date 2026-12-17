@@ -1,6 +1,7 @@
 //! Command layer shared by the desktop shell and the dev server.
 //! Every UI action is a named command with JSON arguments, so the shell
 //! stays a thin wrapper and all behaviour is testable here.
+mod branches;
 mod files;
 pub use mindmap_io::files::write_file;
 
@@ -119,6 +120,9 @@ impl Session {
         if let Some(done) = self.file_command(cmd, a) {
             return done;
         }
+        if let Some(done) = self.branch_command(cmd, a) {
+            return done;
+        }
         match cmd {
             "state" => {}
             "add_child" => {
@@ -227,12 +231,7 @@ impl Session {
                 let dx = a.get("dx").and_then(Value::as_f64).unwrap_or(0.0) as f32;
                 let dy = a.get("dy").and_then(Value::as_f64).unwrap_or(0.0) as f32;
                 self.doc
-                    .edit(|m| {
-                        let n = m.nodes.get_mut(&i)?;
-                        n.dx += dx;
-                        n.dy += dy;
-                        Some(())
-                    })
+                    .edit(|m| m.move_node(i, dx, dy).then_some(()))
                     .ok_or("no such node")?;
             }
             "set_color" => {

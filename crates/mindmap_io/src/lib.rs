@@ -473,6 +473,20 @@ pub fn to_markdown(map: &MindMap) -> String {
     out
 }
 
+/// Plain text, one node per line, indented with tabs by level. This is what a
+/// copied branch is for other programs.
+pub fn to_outline(map: &MindMap) -> String {
+    let mut out = String::new();
+    map.visit_depth_first(|n, d| {
+        let mut line = n.text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if line.is_empty() && n.image.is_some() {
+            line = "(image)".into();
+        }
+        let _ = writeln!(out, "{}{line}", "\t".repeat(d));
+    });
+    out
+}
+
 /// OPML 2.0, readable by most outliners and by FreeMind importers.
 pub fn to_opml(map: &MindMap) -> String {
     fn go(map: &MindMap, id: u64, out: &mut String) {

@@ -395,7 +395,9 @@ $('pc-node').onclick = () => closePaste('node');
 $('pc-free').onclick = () => closePaste('free');
 $('pc-cancel').onclick = () => closePaste(null);
 addEventListener('paste', (e) => {
-  if (editing || leaving || asking) return;
+  if (editing || leaving || asking || pendingPaste) return;
+  const branch = copiedBranch(e.clipboardData?.getData('text/html') || '');
+  if (branch) { e.preventDefault(); addBranch('paste_branch', () => ({ json: branch, parent: sel })); return; }
   const item = [...(e.clipboardData?.items || [])].find((i) => i.kind === 'file' && i.type.startsWith('image/'));
   const f = item && item.getAsFile();
   if (!f) return;
@@ -414,6 +416,96 @@ addEventListener('drop', (e) => {
   const w = toWorld(e.clientX, e.clientY), t = nodeAt(w, null);
   if (t) addImage(f, 'node', { parent: t.id });
   else addImage(f, 'free', { x: w.x, y: w.y });
+});
+
+// ---------- Branches ----------
+// A copied branch travels in the clipboard as HTML: the outline, which other
+// programs show, inside an element that carries the branch itself.
+function branchHtml(c) {
+  const box = document.createElement('div');
+  box.setAttribute('data-mindloom', c.json);
+  for (const row of c.text.trimEnd().split('\n')) {
+    const line = document.createElement('div');
+    line.textContent = row.replace(/\t/g, '\u00a0\u00a0\u00a0\u00a0');
+    box.appendChild(line);
+  }
+  return box.outerHTML;
+}
+function copiedBranch(html) {
+  if (!html.includes('data-mindloom')) return null;
+  return new DOMParser().parseFromString(html, 'text/html').querySelector('[data-mindloom]')?.getAttribute('data-mindloom') || null;
+}
+
+// The clipboard must be asked for while the key is being handled, so it gets
+// the promise of a content. Resolves to true once the copy is really there.
+async function copyBranch(id, cut = false) {
+  const copy = act('copy_branch', { id, cut }).then((c) => {
+    if (!c) throw null; // already reported
+    return c;
+  });
+  const as = (type, make) => copy.then((c) => new Blob([make(c)], { type }));
+  const content = { 'text/plain': as('text/plain', (c) => c.text), 'text/html': as('text/html', branchHtml) };
+  for (const p of Object.values(content)) p.catch(() => {});
+  let written = true;
+  try {
+    await navigator.clipboard.write([new ClipboardItem(content)]);
+  } catch (e) {
+    written = false; // not allowed here, or nothing to write
+  }
+  const c = await copy.catch(() => null);
+  if (!c) return false;
+  if (written || copyByEvent(c)) return true;
+  toast('Could not copy this branch');
+  return false;
+}
+// The older way to the clipboard, where the one above is not allowed.
+function copyByEvent(c) {
+  let done = false;
+  const fill = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    e.clipboardData.setData('text/plain', c.text);
+    e.clipboardData.setData('text/html', branchHtml(c));
+    done = true;
+  };
+  addEventListener('copy', fill, true);
+  try { document.execCommand('copy'); } finally { removeEventListener('copy', fill, true); }
+  return done;
+}
+async function cutBranch(id) {
+  if (await copyBranch(id, true)) await act('delete', { id });
+}
+
+// While a command is choosing the next selection, keys wait for it: they must
+// never act on the node that was selected before.
+let selecting = null;
+function selects(work) {
+  return (...args) => {
+    const p = work(...args).finally(() => { if (selecting === p) selecting = null; });
+    selecting = p;
+    return p;
+  };
+}
+
+// Runs a command that adds a branch, and selects it.
+const addBranch = selects(async (cmd, args) => {
+  const st = await act(cmd, args);
+  if (!st) return;
+  sel = st.new_id; selLink = null; selFree = null;
+  render(); ensureVisible(sel);
+});
+
+const ARROWS = { ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down' };
+// Arrow keys move the selection; with Alt they move the branch.
+const arrowKey = selects(async (direction, alt) => {
+  if (selLink !== null || selFree !== null) return;
+  if (!alt) {
+    const r = await act('neighbour', { id: sel, direction });
+    if (!r || r.id === null || editing) return;
+    sel = r.id; render();
+  } else if (sel === null) return;
+  else if (direction === 'Up' || direction === 'Down') await act('reorder', { id: sel, direction });
+  else await act('set_side', { id: sel, side: direction });
+  if (sel !== null && !editing) ensureVisible(sel);
 });
 
 // ---------- Formulas ----------
@@ -1671,7 +1763,7 @@ $('b-fit').onclick = fit;
 $('b-dark').onclick = () => act('set_dark', { on: !S.scene.dark_mode });
 $('b-export').onchange = (e) => { const f = e.target.value; e.target.value = ''; if (f) doExport(f).catch((x) => toast(String(x))); };
 
-addEventListener('keydown', (e) => {
+function onKey(e) {
   if (leaving || asking) return; // the question on screen has the keys
   if (pendingPaste) {
     const k = e.key.toLowerCase();
@@ -1685,11 +1777,29 @@ addEventListener('keydown', (e) => {
   if (editing) return;
   const mod = e.ctrlKey || e.metaKey;
   if (fileKey(e)) return;
+  if (mod && e.key.toLowerCase() === 'v') return; // the paste event does it
+  if (selecting) {
+    e.preventDefault();
+    selecting.then(() => onKey(e));
+    return;
+  }
   if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); act(e.shiftKey ? 'redo' : 'undo'); }
   else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); act('redo'); }
   else if (mod && !e.altKey && !e.shiftKey && sel !== null && 'biu'.includes(e.key.toLowerCase())) {
     e.preventDefault();
     $({ b: 'f-bold', i: 'f-italic', u: 'f-underline' }[e.key.toLowerCase()]).click();
+  }
+  else if (mod && !e.altKey && !e.shiftKey && sel !== null && 'cxd'.includes(e.key.toLowerCase())) {
+    e.preventDefault();
+    if (e.repeat) return;
+    const k = e.key.toLowerCase();
+    if (k === 'c') copyBranch(sel);
+    else if (k === 'x') cutBranch(sel);
+    else addBranch('duplicate', { id: sel });
+  }
+  else if (ARROWS[e.key] && !mod && !e.shiftKey && !e.target.closest?.('input, select')) {
+    e.preventDefault();
+    arrowKey(ARROWS[e.key], e.altKey);
   }
   else if (mod && e.key === '0') { e.preventDefault(); fit(); }
   else if (e.key === 'Escape') { if (linkMode) setLinkMode(false); else { sel = null; selLink = null; selFree = null; render(); } }
@@ -1704,7 +1814,8 @@ addEventListener('keydown', (e) => {
   else if (e.key === 'F2') { e.preventDefault(); startEdit(sel, false); }
   else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); act('delete', { id: sel }); }
   else if (e.key === ' ') { e.preventDefault(); act('toggle_collapse', { id: sel }); }
-});
+}
+addEventListener('keydown', onKey);
 addEventListener('resize', () => applyView());
 
 (async () => {

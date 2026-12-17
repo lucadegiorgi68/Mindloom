@@ -317,22 +317,25 @@ impl MindMap {
         }
     }
 
+    /// The side of a central idea with fewer main branches, to balance them.
+    pub(crate) fn lighter_side(&self, central: NodeId) -> Side {
+        let kids = &self.nodes[&central].children;
+        let right = kids
+            .iter()
+            .filter(|c| self.nodes[c].side == Side::Right)
+            .count();
+        if right <= kids.len() - right {
+            Side::Right
+        } else {
+            Side::Left
+        }
+    }
+
     pub fn add_child(&mut self, parent: NodeId, text: &str) -> Option<NodeId> {
         let p = self.nodes.get(&parent)?;
         let is_root = p.parent.is_none();
         let side = if is_root {
-            // Balance the two sides of the central idea.
-            let right = p
-                .children
-                .iter()
-                .filter(|c| self.nodes[c].side == Side::Right)
-                .count();
-            let left = p.children.len() - right;
-            if right <= left {
-                Side::Right
-            } else {
-                Side::Left
-            }
+            self.lighter_side(parent)
         } else {
             p.side
         };
@@ -443,22 +446,12 @@ impl MindMap {
             .unwrap()
             .children
             .retain(|c| *c != id);
-        self.nodes.get_mut(&new_parent).unwrap().children.push(id);
         let new_side = if self.is_central(new_parent) {
-            let right = self.nodes[&new_parent]
-                .children
-                .iter()
-                .filter(|c| **c != id && self.nodes[c].side == Side::Right)
-                .count();
-            let left = self.nodes[&new_parent].children.len() - 1 - right;
-            if right <= left {
-                Side::Right
-            } else {
-                Side::Left
-            }
+            self.lighter_side(new_parent)
         } else {
             self.nodes[&new_parent].side
         };
+        self.nodes.get_mut(&new_parent).unwrap().children.push(id);
         self.set_side_recursive(id, new_side);
         let n = self.nodes.get_mut(&id).unwrap();
         n.parent = Some(new_parent);
@@ -478,7 +471,7 @@ impl MindMap {
 
     /// Removes explicit colours from a node and its whole subtree so they
     /// inherit from the ancestor they now hang under.
-    fn clear_colors(&mut self, id: NodeId) {
+    pub(crate) fn clear_colors(&mut self, id: NodeId) {
         let kids = {
             let n = self.nodes.get_mut(&id).unwrap();
             n.color = None;
