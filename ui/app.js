@@ -112,18 +112,18 @@ function render() {
 }
 
 function drawNode(n) {
-  const r = n.rect;
+  const r = n.rect, fill = n.fill ? n.fill.color : 'none';
   const g = el('g', { 'data-id': n.id }, world);
   el('rect', { x: r.cx - r.w / 2 - 4, y: r.cy - r.h / 2 - 4, width: r.w + 8, height: r.h + 8, class: 'hit',
     'data-id': n.id }, g);
   if (n.shape === 'Marker') {
-    el('path', { transform: `translate(${r.cx} ${r.cy})`, d: n.frame, fill: 'none', stroke: n.color,
+    el('path', { transform: `translate(${r.cx} ${r.cy})`, d: n.frame, fill, stroke: n.color,
       'stroke-width': 8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'pointer-events': 'none' }, g);
   } else if (n.shape === 'RoundedBox') {
-    el('rect', { x: r.cx - r.w / 2, y: r.cy - r.h / 2, width: r.w, height: r.h, rx: 14, fill: 'none',
+    el('rect', { x: r.cx - r.w / 2, y: r.cy - r.h / 2, width: r.w, height: r.h, rx: 14, fill,
       stroke: n.color, 'stroke-width': 3, 'pointer-events': 'none' }, g);
   } else if ((n.shape === 'Cloud' || n.shape === 'Bubble') && n.shape_path) {
-    el('path', { transform: `translate(${r.cx} ${r.cy})`, d: n.shape_path, fill: 'none', stroke: n.color,
+    el('path', { transform: `translate(${r.cx} ${r.cy})`, d: n.shape_path, fill, stroke: n.color,
       'stroke-width': 3, 'pointer-events': 'none' }, g);
   }
   if (n.image) {
@@ -132,8 +132,10 @@ function drawNode(n) {
     if (href) el('image', { ...box, href, preserveAspectRatio: 'none', 'data-nimg': n.id }, g);
     else el('rect', { ...box, class: 'imgph', 'data-nimg': n.id }, g);
   }
+  if (n.icon) drawIcon(n.icon, g);
   if (editing && editing.id === n.id) return; // the editor overlay shows the text
   const bg = n.background;
+  const ink = (bg || n.fill)?.text_color; // none: the colour of the page
   if (bg) {
     const b = bg.rect;
     el('rect', { class: 'textbg', x: b.cx - b.w / 2, y: b.cy - b.h / 2, width: b.w, height: b.h, rx: 6,
@@ -145,7 +147,7 @@ function drawNode(n) {
     const strokes = [m.underline && 'underline', m.strike && 'line-through'].filter(Boolean).join(' ');
     // Blanks at the ends are drawn too, so the stroke has no gaps.
     if (strokes) { t.style.textDecoration = strokes; t.style.whiteSpace = 'pre'; }
-    if (bg) t.style.fill = bg.text_color;
+    if (ink) t.style.fill = ink;
     t.textContent = line;
   };
   if (n.runs.length) {
@@ -156,12 +158,12 @@ function drawNode(n) {
       }
       const f = el('g', { class: 'formula', transform: `translate(${run.x} ${run.y}) scale(${run.scale})` }, g);
       f.innerHTML = formulaBodies.get(run.key) || '';
-      if (bg) f.style.color = bg.text_color;
+      if (ink) f.style.color = ink;
     }
   } else {
     const lines = n.text.split('\n');
     lines.forEach((line, i) =>
-      label(r.cx, n.text_baseline - (lines.length - 1 - i) * n.font_size * 1.25, 'middle', line, n));
+      label(n.text_x, n.text_baseline - (lines.length - 1 - i) * n.font_size * 1.25, 'middle', line, n));
   }
   if (n.collapsed && n.has_children) {
     const left = n.side === 'Left';
@@ -189,6 +191,100 @@ function drawSelection() {
       'font-size': 16 }, g);
     t.textContent = '+';
   }
+}
+
+// ---------- Icons ----------
+// The drawings come once from Rust; the scene only names them.
+const iconBodies = new Map(); // name -> shapes
+async function loadIcons() {
+  const { groups } = await call('icons');
+  for (const g of groups) {
+    const title = document.createElement('h3'), box = document.createElement('div');
+    title.textContent = g.name;
+    box.className = 'icons';
+    for (const { name, body } of g.icons) {
+      iconBodies.set(name, body);
+      const b = document.createElement('button');
+      b.title = name.replaceAll('-', ' '); b.dataset.icon = name;
+      b.innerHTML = `<svg viewBox="0 0 24 24">${body}</svg>`;
+      b.onclick = () => sel !== null && act('set_icon', { id: sel, name });
+      box.appendChild(b);
+    }
+    $('ic-list').append(title, box);
+  }
+  const none = document.createElement('p');
+  none.textContent = 'No icon with this name'; none.hidden = true;
+  $('ic-list').append(none);
+  if (S) render();
+}
+
+function drawIcon(i, parent) {
+  const r = i.rect, g = el('g', { class: 'icon', fill: 'none', stroke: i.color, 'stroke-width': 2,
+    'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'pointer-events': 'none',
+    transform: `translate(${r.cx - r.w / 2} ${r.cy - r.h / 2}) scale(${r.w / 24})` }, parent);
+  if (i.known) g.innerHTML = iconBodies.get(i.name) || '';
+  else el('rect', { x: 2, y: 2, width: 20, height: 20, rx: 3, 'stroke-dasharray': '3 4' }, g);
+}
+
+let iconOpen = null; // the node the picker is open for
+$('f-icon').onclick = () => {
+  iconOpen = iconOpen === sel ? null : sel;
+  bgOpen = null;
+  $('ic-search').value = ''; filterIcons();
+  updateFormatBar();
+  if (iconOpen !== null) $('ic-search').focus();
+};
+$('ic-none').onclick = () => sel !== null && act('set_icon', { id: sel, name: null });
+for (const b of document.querySelectorAll('#ic-place button')) b.onclick = () => act('set_icon', { id: sel, place: b.dataset.place });
+for (const b of document.querySelectorAll('#ic-size button')) b.onclick = () => act('set_icon', { id: sel, size: b.dataset.size });
+
+function filterIcons() {
+  const words = $('ic-search').value.toLowerCase().split(/[\s-]+/).filter(Boolean);
+  let any = false;
+  for (const box of document.querySelectorAll('#ic-list .icons')) {
+    let some = false;
+    for (const b of box.children) {
+      b.hidden = !words.every((w) => b.dataset.icon.includes(w));
+      some ||= !b.hidden;
+    }
+    box.hidden = box.previousElementSibling.hidden = !some;
+    any ||= some;
+  }
+  const none = $('ic-list').querySelector('p');
+  if (none) none.hidden = any;
+}
+$('ic-search').oninput = filterIcons;
+// What is typed in the search stays there; on the buttons, only the keys that
+// press them. The rest are the usual keys of the map.
+$('iconpick').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); iconOpen = null; updateFormatBar(); return; }
+  const searching = e.target === $('ic-search'), mod = e.ctrlKey || e.metaKey;
+  if (searching && mod && 'son'.includes(e.key.toLowerCase())) return;
+  if (searching || [' ', 'Enter', 'Tab'].includes(e.key)) e.stopPropagation();
+});
+$('iconpick').addEventListener('paste', (e) => e.stopPropagation());
+
+function updateIconPicker(m, n) {
+  const box = $('iconpick');
+  if (iconOpen !== sel || n?.image) iconOpen = null;
+  box.hidden = iconOpen === null || !m;
+  if (box.hidden) return;
+  const icon = m.icon;
+  $('ic-none').classList.toggle('on', !icon);
+  for (const b of document.querySelectorAll('#ic-list button')) b.classList.toggle('on', b.dataset.icon === icon?.name);
+  for (const [name, key] of [['#ic-place', 'place'], ['#ic-size', 'size']]) {
+    for (const b of document.querySelectorAll(name + ' button')) {
+      b.disabled = !icon;
+      b.classList.toggle('on', b.dataset[key] === icon?.[key]);
+    }
+  }
+  placeAbove(box, $('f-icon'));
+}
+// Puts a panel over the format bar, level with the button that opens it.
+function placeAbove(box, button) {
+  const b = button.getBoundingClientRect(), half = box.offsetWidth / 2;
+  box.style.left = Math.max(half + 8, Math.min(innerWidth - half - 8, b.left + b.width / 2)) + 'px';
+  box.style.top = $('formatbar').getBoundingClientRect().top - box.offsetHeight - 8 + 'px';
 }
 
 // ---------- Images ----------
@@ -846,7 +942,7 @@ for (const c of BACKGROUNDS) {
   i.onclick = () => setBackground(c);
   $('bg-swatches').appendChild(i);
 }
-$('f-background').onclick = () => { bgOpen = bgOpen === sel ? null : sel; updateFormatBar(); };
+$('f-background').onclick = () => { bgOpen = bgOpen === sel ? null : sel; iconOpen = null; updateFormatBar(); };
 $('bg-none').onclick = () => setBackground(null);
 // While the colour is being chosen it is only shown; the choice is one step.
 $('bg-color').oninput = (e) => world.querySelector(`g[data-id="${sel}"] .textbg`)?.setAttribute('fill', e.target.value);
@@ -860,9 +956,10 @@ function updateBackgroundPicker(m) {
   $('bg-none').classList.toggle('on', !m.background);
   for (const i of document.querySelectorAll('#bg-swatches i')) i.classList.toggle('on', i.dataset.color === m.background);
   $('bg-color').value = m.background || '#ffffff';
-  const b = $('f-background').getBoundingClientRect(), half = box.offsetWidth / 2;
-  box.style.left = Math.max(half + 8, Math.min(innerWidth - half - 8, b.left + b.width / 2)) + 'px';
-  box.style.top = $('formatbar').getBoundingClientRect().top - box.offsetHeight - 8 + 'px';
+  placeAbove(box, $('f-background'));
+}
+for (const b of document.querySelectorAll('#f-fill button')) {
+  b.onclick = () => sel !== null && act('set_fill', { id: sel, fill: b.dataset.fill });
 }
 
 $('f-smaller').onclick = () => { const m = meta(sel); m && act('set_format', { id: sel, font_size: m.font_size - 2 }); };
@@ -871,10 +968,17 @@ $('f-bigger').onclick = () => { const m = meta(sel); m && act('set_format', { id
 function updateFormatBar() {
   const bar = $('formatbar');
   bar.hidden = sel === null || !!editing;
-  if (bar.hidden) { updateBackgroundPicker(null); return; }
+  if (bar.hidden) { updateBackgroundPicker(null); updateIconPicker(null); return; }
   const m = meta(sel), n = nodeById(sel);
   for (const b of document.querySelectorAll('#shapes button')) b.classList.toggle('on', b.dataset.shape === m.shape);
   for (const b of document.querySelectorAll('#f-branch button')) b.classList.toggle('on', b.dataset.style === m.branch_style);
+  for (const b of document.querySelectorAll('#f-fill button')) {
+    b.disabled = m.shape === 'None';
+    b.classList.toggle('on', !b.disabled && b.dataset.fill === m.fill);
+  }
+  $('f-icon').disabled = !!n.image;
+  $('f-icon').classList.toggle('on', !!n.icon);
+  updateIconPicker(m, n);
   $('f-font').value = m.font;
   $('f-bold').classList.toggle('on', m.bold);
   $('f-italic').classList.toggle('on', m.italic);
@@ -1313,7 +1417,10 @@ function focusEditor(selectAll) {
   if (!selectAll) s.collapseToEnd();
 }
 
-function placeEditor(sx, sy, fontSize, stack, bg) {
+// `beside` and `below` keep its left or its top still while it grows.
+function placeEditor(sx, sy, fontSize, stack, bg, { beside = '', below = '', room = 0 } = {}) {
+  editor.dataset.beside = beside; editor.dataset.below = below;
+  editor.style.maxWidth = beside ? `calc(100vw - ${room + 40}px)` : '';
   editor.style.fontFamily = stack || stackOf('Open Sans');
   editor.style.fontSize = fontSize * view.k + 'px';
   editor.style.background = bg ? bg.color : '';
@@ -1352,7 +1459,12 @@ function startEdit(id, fresh, keepValue = false) {
   if (!keepValue) editing.before = JSON.stringify(readEditor());
   // A picture node has its text as a caption under the picture.
   const ey = n.image ? n.text_baseline - n.font_size * 0.35 : r.cy;
-  placeEditor(view.x + r.cx * view.k, view.y + ey * view.k, n.font_size, n.font_stack, n.background);
+  // An icon stays in sight, beside or above the text.
+  const icon = n.icon?.rect, at = {};
+  if (icon && meta(id).icon.place === 'Above') at.below = view.y + (icon.cy + icon.h / 2) * view.k + 2;
+  else if (icon) { at.beside = view.x + (icon.cx + icon.w / 2) * view.k + 2; at.room = icon.w * view.k; }
+  placeEditor(view.x + r.cx * view.k, view.y + (at.beside ? icon.cy : ey) * view.k, n.font_size, n.font_stack,
+    n.background || n.fill, at);
   if (!keepValue) focusEditor(!wasPending);
   else if (document.activeElement !== editor) focusEditor(false);
   updateMarkButtons();
@@ -1384,8 +1496,15 @@ function startPendingEdit(create) {
 function sizeEditor(sx, sy) {
   editor.style.left = '0px';
   const w = editor.offsetWidth, h = editor.offsetHeight;
-  editor.style.left = Math.max(10, Math.min(innerWidth - w - 10, sx - w / 2)) + 'px';
-  editor.style.top = sy - h / 2 + 'px';
+  const { beside, below } = editor.dataset;
+  const over = beside ? +beside + w + 10 - innerWidth : 0;
+  if (over > 0) {
+    // At the edge of the window the map moves, not the editor over the icon.
+    view.x -= over; applyView();
+    editor.dataset.beside = +beside - over; editor.dataset.sx = sx - over;
+  }
+  editor.style.left = Math.max(10, beside ? +beside - Math.max(0, over) : Math.min(innerWidth - w - 10, sx - w / 2)) + 'px';
+  editor.style.top = (below ? +below : sy - h / 2) + 'px';
 }
 function editorChanged() {
   settleSizes();
@@ -1874,5 +1993,6 @@ addEventListener('resize', () => applyView());
 
 (async () => {
   await act('state'); fit();
+  await loadIcons().catch((e) => toast(String(e.message || e)));
   if (S.has_files) await reported(startFiles());
 })();

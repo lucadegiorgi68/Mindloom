@@ -97,7 +97,7 @@ system font; outside the formula they use the font of the node.
 ## Develop
 
 ```
-cargo test                                              # 179 tests
+cargo test                                              # 193 tests
 cargo run -p mindmap_api --example dev_server           # UI at http://127.0.0.1:5173
 cargo run -p mindmap_io --example sample -- out.svg     # render a sample map
 ```
@@ -150,6 +150,19 @@ Select a node and drag one of the two dots on its branch to bend it; a double
 click on a dot gives the automatic curve back. The format bar draws a branch, with
 everything under it, as organic, dotted or straight. Clean up removes all the
 moves and bends made by hand.
+
+## Fills and icons
+
+A node with a frame can be filled from the format bar: empty, a soft tint or the
+full colour of the node. The text turns dark or light to stay readable.
+
+The Icon button puts an icon beside the text, or above it, in three sizes. There
+are 126, in groups, with a search by name. Without text the node is just the
+icon. A node has either a picture or an icon.
+
+The icons are Lucide 1.94.0 (ISC, with a part under MIT), unchanged, in
+`ui/vendor/lucide` with their licence. To add one, put its `.svg` there and its
+name in a group of `crates/mindmap_core/src/icons.rs`.
 
 ## Pictures
 

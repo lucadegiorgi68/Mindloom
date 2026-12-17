@@ -69,6 +69,22 @@ button.ico text { fill: currentColor; stroke: none; font-size: 8px; font-weight:
 #bg-swatches i:hover { transform: scale(1.15); }
 #bg-swatches i.on { outline: 2px solid var(--accent); }
 #bg-color { width: 30px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
+.seg svg .tint { fill: var(--fg); fill-opacity: 0.25; }
+.seg button.on svg .tint { fill: var(--accent); }
+/* The icon picker. */
+#iconpick { position: fixed; z-index: 6; transform: translateX(-50%); width: min(430px, calc(100vw - 16px)); padding: 8px;
+  background: var(--bar); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
+.ip-row { display: flex; gap: 4px; align-items: center; }
+#ic-search { flex: 1; min-width: 0; font: inherit; font-size: 13px; padding: 5px 8px; color: var(--fg);
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+#iconpick .seg button { padding: 5px 7px; }
+#ic-list { margin-top: 6px; max-height: min(230px, 32vh); overflow-y: auto; }
+#ic-list h3 { margin: 6px 4px 2px; font-size: 11px; font-weight: 600; color: var(--muted); }
+#ic-list .icons { display: flex; flex-wrap: wrap; }
+#ic-list .icons button { padding: 7px; }
+#ic-list svg { display: block; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round; }
+#ic-list p { margin: 10px 4px; font-size: 13px; color: var(--muted); }
 #toast { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); background: #c0392b; color: #fff;
   padding: 8px 14px; border-radius: 10px; z-index: 9; font-size: 13px; box-shadow: var(--shadow); }
 #help { position: fixed; bottom: 12px; left: 0; right: 0; text-align: center; font-size: 12px; color: var(--muted);

@@ -2,6 +2,7 @@
 //! Every UI action is a named command with JSON arguments, so the shell
 //! stays a thin wrapper and all behaviour is testable here.
 mod branches;
+mod decor;
 mod files;
 pub use mindmap_io::files::write_file;
 
@@ -101,7 +102,7 @@ impl Session {
             "nodes": self.doc.map.nodes.values().map(|n| json!({
                 "id": n.id, "bold": n.bold, "italic": n.italic,
                 "underline": n.underline, "strike": n.strike,
-                "background": n.background,
+                "background": n.background, "fill": n.fill, "icon": n.icon,
                 // The text with its formatting, for the editor.
                 "lines": rich::lines(n),
                 "font_size": n.font_size, "shape": n.shape,
@@ -123,6 +124,9 @@ impl Session {
             return done;
         }
         if let Some(done) = self.branch_command(cmd, a) {
+            return done;
+        }
+        if let Some(done) = self.decor_command(cmd, a) {
             return done;
         }
         match cmd {

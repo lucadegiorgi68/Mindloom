@@ -4,7 +4,9 @@ mod fontdata;
 use mindmap_core::content::{self, Piece, Run, Segment};
 use mindmap_core::rich::{self, ListKind, Marks};
 use mindmap_core::{
-    build_scene, scene::Scene, BranchStyle, FormulaRender, ImageAsset, LinkStyle, MindMap, Node,
+    build_scene, icons,
+    scene::{Scene, SceneIcon},
+    BranchStyle, FormulaRender, ImageAsset, LinkStyle, MindMap, Node,
     Shape,
 };
 use serde::{Deserialize, Serialize};
@@ -97,6 +99,20 @@ fn image_tag(assets: &BTreeMap<u64, ImageAsset>, asset: u64, r: &mindmap_core::R
     }
 }
 
+/// One icon, as SVG elements. An unknown one is an empty dashed square.
+fn icon_tag(icon: &SceneIcon) -> String {
+    let body = match icons::find(&icon.name) {
+        Some(i) => i.body(),
+        None => {
+            "<rect x=\"2\" y=\"2\" width=\"20\" height=\"20\" rx=\"3\" stroke-dasharray=\"3 4\"/>".into()
+        }
+    };
+    format!(
+        "<g transform=\"translate({:.1} {:.1}) scale({:.4})\" fill=\"none\" stroke=\"{}\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\">{body}</g>",
+        icon.rect.left(), icon.rect.top(), icon.rect.w / icons::ICON_GRID, esc(&icon.color)
+    )
+}
+
 pub fn scene_to_svg_with(
     scene: &Scene,
     assets: &BTreeMap<u64, ImageAsset>,
@@ -175,18 +191,19 @@ pub fn scene_to_svg_with(
     }
     for n in &scene.nodes {
         let r = n.rect;
+        let fill = n.fill.as_ref().map_or("none".to_string(), |f| esc(&f.color));
         match n.shape {
             Shape::Marker => {
                 let _ = write!(
                     s,
-                    "<path transform=\"translate({:.1} {:.1})\" d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
+                    "<path transform=\"translate({:.1} {:.1})\" d=\"{}\" fill=\"{fill}\" stroke=\"{}\" stroke-width=\"8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
                     r.cx, r.cy, n.frame, n.color
                 );
             }
             Shape::RoundedBox => {
                 let _ = write!(
                     s,
-                    "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" rx=\"14\" fill=\"none\" stroke=\"{}\" stroke-width=\"3\"/>",
+                    "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" rx=\"14\" fill=\"{fill}\" stroke=\"{}\" stroke-width=\"3\"/>",
                     r.left(), r.top(), r.w, r.h, n.color
                 );
             }
@@ -194,7 +211,7 @@ pub fn scene_to_svg_with(
                 if let Some(c) = &n.shape_path {
                     let _ = write!(
                         s,
-                        "<path transform=\"translate({:.1} {:.1})\" d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"3\"/>",
+                        "<path transform=\"translate({:.1} {:.1})\" d=\"{}\" fill=\"{fill}\" stroke=\"{}\" stroke-width=\"3\"/>",
                         r.cx, r.cy, c, n.color
                     );
                 }
@@ -204,7 +221,10 @@ pub fn scene_to_svg_with(
         if let Some(img) = &n.image {
             s.push_str(&image_tag(assets, img.asset, &img.rect));
         }
-        let mut fg = fg;
+        if let Some(icon) = &n.icon {
+            s.push_str(&icon_tag(icon));
+        }
+        let mut fg = n.fill.as_ref().map_or(fg, |f| f.text_color.as_str());
         if let Some(b) = &n.background {
             fg = &b.text_color;
             let _ = write!(
@@ -249,7 +269,7 @@ pub fn scene_to_svg_with(
             };
             for (i, line) in lines.iter().enumerate() {
                 let y = n.text_baseline - (lines.len() - 1 - i) as f32 * n.font_size * 1.25;
-                label(r.cx, y, "middle", line, marks, &n.font, n.font_size);
+                label(n.text_x, y, "middle", line, marks, &n.font, n.font_size);
             }
             continue;
         }
@@ -436,6 +456,13 @@ fn markdown_label(n: &Node) -> (String, Vec<String>) {
     (head.join(" "), rest)
 }
 
+/// What stands, in a text, for a node that is just an icon: its name.
+fn only_icon(map: &MindMap, n: &Node) -> Option<String> {
+    let icon = map.shown_icon(n.id).filter(|_| n.text.trim().is_empty())?;
+    let name: Vec<&str> = icon.name.split_whitespace().collect();
+    Some(format!("({})", name.join(" ")))
+}
+
 /// Markdown outline: the root becomes a heading, descendants nested bullets.
 /// A list inside a label nests one level deeper.
 pub fn to_markdown(map: &MindMap) -> String {
@@ -444,6 +471,8 @@ pub fn to_markdown(map: &MindMap) -> String {
         let (mut head, mut rest) = markdown_label(n);
         if n.text.is_empty() && n.image.is_some() {
             head = "(image)".to_string();
+        } else if let Some(name) = only_icon(map, n) {
+            head = name;
         } else if head.is_empty() && !rest.is_empty() {
             // The outline needs something to hang the rest on.
             let first = rest.remove(0);
@@ -481,6 +510,8 @@ pub fn to_outline(map: &MindMap) -> String {
         let mut line = n.text.split_whitespace().collect::<Vec<_>>().join(" ");
         if line.is_empty() && n.image.is_some() {
             line = "(image)".into();
+        } else if let Some(name) = only_icon(map, n) {
+            line = name;
         }
         let _ = writeln!(out, "{}{line}", "\t".repeat(d));
     });

@@ -41,6 +41,7 @@ Fatto:
 * Sicurezza dei file: file corrente e "Salva con nome", segno e domanda sulle modifiche non salvate (anche alla chiusura della finestra), scrittura sicura, avviso se il file è cambiato altrove, copia di recupero e file recenti. Le revisioni stanno in `history.rs`, file e copie in `crates/mindmap_io/src/files.rs`, i comandi in `crates/mindmap_api/src/files.rs`. Funzionano solo con `Session::with_files`, usata dal guscio desktop: il dev server non tocca mai i file.
 * Riorganizzare i rami: frecce per spostare la selezione, Alt con le frecce per ordine e lato, cambio di lato trascinando oltre il centro, copia, taglia, incolla e duplica di un ramo intero. La logica sta in `crates/mindmap_core/src/branches.rs`, i comandi in `crates/mindmap_api/src/branches.rs`. Il ramo copiato viaggia negli appunti come HTML (attributo `data-mindloom`) e viene controllato quando si incolla.
 * Disposizione a raggiera (le mappe vecchie restano a colonne, campo `layout`), punti di controllo sui rami (campo `bend`) e scelta tra ramo organico, punteggiato e dritto. La forma dei rami sta in `crates/mindmap_core/src/curve.rs`, l'arco dei rami principali in `place_arc` di `layout.rs`.
+* Forme piene (campo `fill`: vuota, tenue, piena, nel colore del nodo) e icone accanto al testo o sopra (campo `icon`: nome, posto, dimensione). Le 126 icone sono di Lucide 1.94.0, senza modifiche, in `ui/vendor/lucide`; catalogo e gruppi stanno in `crates/mindmap_core/src/icons.rs`, i comandi in `crates/mindmap_api/src/decor.rs`. La UI riceve i disegni dal comando `icons`.
 
 Prossimo:
 
@@ -60,6 +61,6 @@ Non previsto per ora: task board, whiteboard, idee con AI, collaborazione.
 ## Come riprendere
 
 1. Apri la cartella del progetto con Claude. `CLAUDE.md` viene letto da solo e importa piano, specifica e questo file.
-2. Esegui `cargo test` e controlla che i 179 test passino, oppure guarda la CI su GitHub.
+2. Esegui `cargo test` e controlla che i 193 test passino, oppure guarda la CI su GitHub.
 3. Avvia il dev server e apri la UI nel browser.
 4. Parti dal primo punto di "Prossimo".

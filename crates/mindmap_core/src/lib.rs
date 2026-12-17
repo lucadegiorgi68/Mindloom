@@ -8,6 +8,7 @@ pub mod fonts;
 pub mod formula;
 pub mod geom;
 pub mod history;
+pub mod icons;
 pub mod layout;
 pub mod links;
 pub mod model;
@@ -20,6 +21,7 @@ pub use curve::Bend;
 pub use formula::FormulaRender;
 pub use geom::{Pt, Rect};
 pub use history::Document;
+pub use icons::{Fill, IconPlace, IconSize, NodeIcon};
 pub use model::{
     BranchStyle, FreeImage, ImageAsset, Link, LinkArrow, LinkStyle, MapLayout, MindMap, Node, NodeId,
     NodeImage, Shape, Side,

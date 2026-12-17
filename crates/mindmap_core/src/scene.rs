@@ -3,7 +3,10 @@
 use crate::content::Run;
 use crate::curve::branch_curve;
 use crate::geom::{Pt, Rect};
-use crate::layout::{image_pad, label_rect, layout, place_runs, text_baseline};
+use crate::icons::{self, Fill};
+use crate::layout::{
+    icon_rect, image_pad, label_rect, layout, place_runs, text_area, text_baseline,
+};
 use crate::links::link_geometry;
 use crate::model::{BranchStyle, LinkArrow, LinkStyle, MindMap, NodeId, Shape, Side, LINK_GREY};
 use crate::organic;
@@ -32,6 +35,8 @@ pub struct SceneNode {
     pub frame: String,
     /// Baseline of the last text line, absolute y.
     pub text_baseline: f32,
+    /// Middle of the lines of a plain text, absolute x.
+    pub text_x: f32,
     /// SVG path data relative to the node centre (Cloud and Bubble shapes).
     pub shape_path: Option<String>,
     /// True for every central idea (a node with no parent).
@@ -44,6 +49,11 @@ pub struct SceneNode {
     /// Colour behind the text, with the area it fills (absolute).
     #[serde(default)]
     pub background: Option<SceneBackground>,
+    /// What fills the frame. None without a frame.
+    #[serde(default)]
+    pub fill: Option<SceneFill>,
+    #[serde(default)]
+    pub icon: Option<SceneIcon>,
     /// Text and formulas one by one, already placed. Only for a label with
     /// formulas, mixed styles, lists or aligned lines: when not empty, it is
     /// drawn instead of `text`.
@@ -59,6 +69,66 @@ pub struct SceneBackground {
     pub text_color: String,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SceneFill {
+    pub color: String,
+    /// Colour of what is on it: the icon, and the text unless it has a
+    /// background of its own.
+    pub text_color: String,
+}
+
+/// An icon ready to draw. The shapes are in the catalogue, by name.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SceneIcon {
+    pub name: String,
+    pub rect: Rect,
+    pub color: String,
+    /// False for a name the catalogue lacks: an empty dashed square.
+    pub known: bool,
+}
+
+/// Grounds a soft fill is mixed with.
+const CANVAS_LIGHT: &str = "#ffffff";
+const CANVAS_DARK: &str = "#1c1f26";
+
+/// One of the three parts, from 0 to 255, of a `#rrggbb` colour.
+fn channel(hex: &str, i: usize) -> f32 {
+    let byte = hex
+        .get(1 + i * 2..3 + i * 2)
+        .and_then(|h| u8::from_str_radix(h, 16).ok());
+    byte.unwrap_or(255) as f32
+}
+
+/// A light tint of a colour on the canvas.
+fn soft(color: &str, dark: bool) -> String {
+    let (ground, part) = if dark {
+        (CANVAS_DARK, 0.32)
+    } else {
+        (CANVAS_LIGHT, 0.24)
+    };
+    let mix = |i| {
+        let (a, b) = (channel(ground, i), channel(color, i));
+        (a + (b - a) * part).round() as u8
+    };
+    format!("#{:02x}{:02x}{:02x}", mix(0), mix(1), mix(2))
+}
+
+fn fill_of(map: &MindMap, id: NodeId) -> Option<SceneFill> {
+    let n = &map.nodes[&id];
+    if n.shape == Shape::None {
+        return None;
+    }
+    let color = match n.fill {
+        Fill::None => return None,
+        Fill::Soft => soft(&map.color_of(id), map.dark_mode),
+        Fill::Solid => map.color_of(id),
+    };
+    Some(SceneFill {
+        text_color: ink_on(&color).to_string(),
+        color,
+    })
+}
+
 /// Text colours for a light and for a dark ground.
 pub const INK_DARK: &str = "#333333";
 pub const INK_LIGHT: &str = "#eceff4";
@@ -66,18 +136,15 @@ pub const INK_LIGHT: &str = "#eceff4";
 /// The text colour that reads better on a `#rrggbb` ground.
 fn ink_on(ground: &str) -> &'static str {
     let luminance = |hex: &str| -> f32 {
-        let channel = |i: usize| {
-            let byte = hex
-                .get(i..i + 2)
-                .and_then(|h| u8::from_str_radix(h, 16).ok());
-            let c = byte.unwrap_or(255) as f32 / 255.0;
+        let linear = |i: usize| {
+            let c = channel(hex, i) / 255.0;
             if c <= 0.04045 {
                 c / 12.92
             } else {
                 ((c + 0.055) / 1.055).powf(2.4)
             }
         };
-        0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)
+        0.2126 * linear(0) + 0.7152 * linear(1) + 0.0722 * linear(2)
     };
     let contrast = |ink: &str| {
         let (a, b) = (luminance(ground), luminance(ink));
@@ -200,6 +267,17 @@ pub fn build_scene(map: &MindMap) -> Scene {
                 },
             }
         });
+        let area = text_area(map, n, &r);
+        let fill = fill_of(map, id);
+        let icon = map.shown_icon(id).zip(icon_rect(map, n, &r));
+        let icon = icon.map(|(i, rect)| SceneIcon {
+            name: i.name.clone(),
+            rect,
+            color: fill
+                .as_ref()
+                .map_or_else(|| color.clone(), |f| f.text_color.clone()),
+            known: icons::find(&i.name).is_some(),
+        });
         nodes.push(SceneNode {
             id,
             text: n.text.clone(),
@@ -220,7 +298,8 @@ pub fn build_scene(map: &MindMap) -> Scene {
             } else {
                 String::new()
             },
-            text_baseline: text_baseline(map, n, &r),
+            text_baseline: text_baseline(map, n, &area),
+            text_x: area.cx,
             shape_path: match n.shape {
                 Shape::Cloud => Some(organic::cloud_path(r.w, r.h, seed)),
                 Shape::Bubble => Some(organic::bubble_path(r.w, r.h)),
@@ -231,12 +310,14 @@ pub fn build_scene(map: &MindMap) -> Scene {
             image,
             background: n.background.as_ref().and_then(|c| {
                 Some(SceneBackground {
-                    rect: label_rect(map, n, &r)?,
+                    rect: label_rect(map, n, &area)?,
                     color: c.clone(),
                     text_color: ink_on(c).to_string(),
                 })
             }),
-            runs: place_runs(map, n, &r),
+            fill,
+            icon,
+            runs: place_runs(map, n, &area),
         });
         if n.collapsed {
             return;

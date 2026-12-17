@@ -1,0 +1,73 @@
+//! Commands for what decorates a node: the fill of its frame and its icon.
+use crate::branches::choice;
+use crate::Session;
+use mindmap_core::icons::{self, Fill, NodeIcon, ICONS};
+use mindmap_core::Shape;
+use serde_json::{json, Value};
+
+impl Session {
+    /// Runs a command about fills and icons. None if it is another kind.
+    pub(crate) fn decor_command(&mut self, cmd: &str, a: &Value) -> Option<Result<Value, String>> {
+        Some(match cmd {
+            "icons" => Ok(catalogue()),
+            "set_fill" => self.set_fill(a),
+            "set_icon" => self.set_icon(a),
+            _ => return None,
+        })
+    }
+
+    fn set_fill(&mut self, a: &Value) -> Result<Value, String> {
+        let i = self.known(a)?;
+        let fill: Fill = choice(a, "fill")?;
+        if self.doc.map.nodes[&i].shape == Shape::None {
+            return Err("a node without a frame cannot be filled".into());
+        }
+        self.doc.edit(|m| m.set_fill(i, fill).then_some(()));
+        Ok(self.state())
+    }
+
+    /// `name` chooses the icon, or takes it away if null; `place` and `size`
+    /// change the one there is. What is missing stays as it is.
+    fn set_icon(&mut self, a: &Value) -> Result<Value, String> {
+        let i = self.known(a)?;
+        if self.doc.map.node_image_size(i).is_some() {
+            return Err("a node with a picture cannot have an icon".into());
+        }
+        let mut icon = self.doc.map.nodes[&i].icon.clone();
+        match a.get("name") {
+            None => {}
+            Some(Value::Null) => icon = None,
+            Some(v) => {
+                let name = v.as_str().and_then(icons::find).ok_or("unknown icon")?.name;
+                icon = Some(NodeIcon {
+                    name: name.into(),
+                    ..icon.unwrap_or_default()
+                });
+            }
+        }
+        if a.get("place").is_some() {
+            icon.as_mut().ok_or("this node has no icon")?.place = choice(a, "place")?;
+        }
+        if a.get("size").is_some() {
+            icon.as_mut().ok_or("this node has no icon")?.size = choice(a, "size")?;
+        }
+        self.doc.edit(|m| m.set_icon(i, icon).then_some(()));
+        Ok(self.state())
+    }
+}
+
+/// All the icons with their drawings, in groups, for the picker and the map.
+fn catalogue() -> Value {
+    let groups: Vec<Value> = ICONS
+        .iter()
+        .map(|g| {
+            let icons: Vec<Value> = g
+                .icons
+                .iter()
+                .map(|i| json!({ "name": i.name, "body": i.body() }))
+                .collect();
+            json!({ "name": g.name, "icons": icons })
+        })
+        .collect();
+    json!({ "groups": groups })
+}
