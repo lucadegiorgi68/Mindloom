@@ -107,6 +107,7 @@ function render() {
   drawImageHandles();
   drawLinkHandles();
   drawBranchDots();
+  drawWidthHandles();
   updateFormatBar();
   updateLinkBar();
   updateImageBar();
@@ -1124,6 +1125,44 @@ async function finishLink(target) {
   if (st) { sel = null; selLink = st.new_link; render(); }
 }
 
+// ---------- Width of the text ----------
+// The selected node, if its text can be made narrower or wider.
+const widthNode = () => {
+  const n = sel === null ? null : nodeById(sel);
+  return n && n.wrap ? n : null;
+};
+// A handle at the middle of the edge of the text, away from the branch; a
+// central idea has one on each side.
+function drawWidthHandles() {
+  const n = widthNode();
+  if (!n || editing) return;
+  const r = n.wrap.rect, h = Math.min(30, Math.max(14, r.h * 0.6));
+  for (const d of n.central ? [-1, 1] : [n.side === 'Left' ? -1 : 1]) {
+    el('rect', { class: 'wh', x: r.cx + d * r.w / 2 - 3, y: r.cy - h / 2, width: 6, height: h, rx: 3,
+      'data-wh': d }, world);
+  }
+}
+// While the handle moves, Rust lays the map out again at that width without
+// changing it; the width is chosen, in one step, on release. One request at a
+// time: the latest width waits for the one being shown.
+async function previewWidth(d) {
+  if (d.busy) { d.again = true; return; }
+  d.busy = true;
+  try {
+    const { preview } = await call('preview_text_width', { id: d.id, width: d.width });
+    if (drag !== d) return; // released meanwhile: the real state wins
+    const kept = search.seen === S;
+    S = { ...d.base, scene: preview };
+    if (kept) search.seen = S;
+    render();
+  } catch (e) {
+    toast(String(e.message || e));
+  } finally {
+    d.busy = false;
+  }
+  if (d.again && drag === d) { d.again = false; previewWidth(d); }
+}
+
 // ---------- Bending branches ----------
 // The branch that reaches the selected node shows two dots to drag.
 const bentBranch = () => (sel === null ? null : S.scene.branches.find((b) => b.to === sel && b.dots));
@@ -1271,6 +1310,20 @@ svg.addEventListener('pointerdown', (e) => {
     drag = { kind: 'resize', b, corner, width: b.rect.w, moved: false, sx: e.clientX, sy: e.clientY };
     return;
   }
+  const wh = e.target.closest('[data-wh]');
+  const wn = wh && widthNode();
+  if (wn) {
+    const now = performance.now(), key = 'width' + sel;
+    if (lastDown.id === key && now - lastDown.t < 400) {
+      lastDown = { id: -1, t: 0 };
+      act('set_text_width', { id: sel, width: null });
+      return;
+    }
+    lastDown = { id: key, t: now };
+    drag = { kind: 'width', id: sel, wrap: wn.wrap, dir: Number(wh.getAttribute('data-wh')), central: wn.central,
+      base: S, moved: false, sx: e.clientX, sy: e.clientY };
+    return;
+  }
   const bd = e.target.closest('[data-bd]');
   if (bd && bentBranch()) {
     const now = performance.now(), key = 'bend' + sel;
@@ -1340,6 +1393,16 @@ svg.addEventListener('pointermove', (e) => {
     const p = drag.b.dots[drag.dot];
     drag.to = { x: p.x + dx / view.k, y: p.y + dy / view.k };
     previewBend(drag.b, drag.b.dots.map((q, i) => (i === drag.dot ? drag.to : q)));
+    return;
+  }
+  if (drag.kind === 'width') {
+    if (Math.abs(dx) > 2) drag.moved = true;
+    if (!drag.moved) return;
+    // The edge on the side of the branch stays; a central idea narrows from both.
+    const r = drag.wrap.rect, x = toWorld(e.clientX, 0).x;
+    const w = drag.central ? 2 * drag.dir * (x - r.cx) : drag.dir * (x - (r.cx - drag.dir * r.w / 2));
+    drag.width = Math.min(drag.wrap.most, Math.max(drag.wrap.least, w));
+    previewWidth(drag);
     return;
   }
   if (drag.kind === 'resize') {
@@ -1425,6 +1488,12 @@ svg.addEventListener('pointerup', async (e) => {
   if (d && d.kind === 'bend') {
     if (d.moved) lastDown = { id: -1, t: 0 }; // two quick drags are no double click
     if (d.moved && !await act('bend_branch', { id: d.id, dot: d.dot, ...d.to })) render();
+    return;
+  }
+  if (d && d.kind === 'width') {
+    if (!d.moved) return;
+    lastDown = { id: -1, t: 0 }; // two quick drags are no double click
+    if (!await act('set_text_width', { id: d.id, width: d.width })) { S = d.base; render(); }
     return;
   }
   if (d && d.kind === 'resize') {
@@ -1667,11 +1736,14 @@ function focusEditor(selectAll) {
 }
 
 // `beside` and `below` keep its left or its top still while it grows.
-function placeEditor(sx, sy, fontSize, stack, bg, { beside = '', below = '', room = 0, after = 0 } = {}) {
+// `wrap` is the largest width chosen for the text, on the screen.
+function placeEditor(sx, sy, fontSize, stack, bg, { beside = '', below = '', room = 0, after = 0, wrap = 0 } = {}) {
   editor.dataset.beside = beside; editor.dataset.below = below;
   editor.dataset.after = after;
   const taken = room + after + noteRoom();
-  editor.style.maxWidth = taken ? `max(160px, calc(100vw - ${taken + 40}px))` : '';
+  const most = taken ? `max(160px, calc(100vw - ${taken + 40}px))` : 'calc(100vw - 20px)';
+  // Padding and border of the editor come on top of the text.
+  editor.style.maxWidth = wrap ? `min(${wrap + 24}px, ${most})` : (taken ? most : '');
   editor.style.fontFamily = stack || stackOf('Open Sans');
   editor.style.fontSize = fontSize * view.k + 'px';
   editor.style.background = bg ? bg.color : '';
@@ -1718,6 +1790,7 @@ function startEdit(id, fresh, keepValue = false) {
     const first = n.signs[0].rect, last = n.signs.at(-1).rect;
     at.after = (last.cx - first.cx + first.w) * view.k + 8;
   }
+  if (n.wrap?.limit) at.wrap = n.wrap.limit * view.k;
   placeEditor(view.x + n.text_x * view.k, view.y + (at.beside ? icon.cy : ey) * view.k, n.font_size, n.font_stack,
     n.background || n.fill, at);
   if (!keepValue) focusEditor(!wasPending);

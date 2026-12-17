@@ -199,6 +199,10 @@ pub struct Node {
     /// tells. Older files lack it.
     #[serde(default)]
     pub web: Option<String>,
+    /// Largest width of the text, in sizes of the text of the node, past which
+    /// its lines break between words. None, as in older files, never breaks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wrap: Option<f32>,
 }
 
 fn default_font() -> String {
@@ -235,6 +239,7 @@ impl Node {
             icon: None,
             note: None,
             web: None,
+            wrap: None,
         }
     }
 }

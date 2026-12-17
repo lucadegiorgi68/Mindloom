@@ -53,6 +53,16 @@ Everything is saved in the `.mindloom` file and drawn in the SVG export.
 Markdown gets the marks and the lists but not fonts, sizes or alignment; OPML
 gets the plain text.
 
+## Width of the text
+
+Select a node and drag the small handle at the edge of its text, on the side
+away from its branch (a central idea has one on each side): the text gets
+narrower and its lines break between words, so the node grows taller. Dragging
+back widens it up to its longest line. A double click on the handle gives the
+automatic width back. The width is a limit, so a shorter text stays narrow, and
+it follows the size of the text. Each drag is one undo step; the width is saved
+in the `.mindloom` file and drawn in the SVG export.
+
 ## Files and recovery
 
 Save writes to the file the map came from; Save as (Ctrl or Cmd with Shift and
@@ -97,7 +107,7 @@ system font; outside the formula they use the font of the node.
 ## Develop
 
 ```
-cargo test                                              # 212 tests
+cargo test                                              # 223 tests
 cargo run -p mindmap_api --example dev_server           # UI at http://127.0.0.1:5173
 cargo run -p mindmap_io --example sample -- out.svg     # render a sample map
 ```
