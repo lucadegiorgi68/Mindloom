@@ -79,8 +79,10 @@ body.dark { --found: #8a6d00; }
 #s-words { width: min(220px, 40vw); font: inherit; font-size: 13px; padding: 4px 8px; color: var(--fg);
   background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
 #s-count { min-width: 64px; padding: 0 6px; font-size: 12px; color: var(--muted); text-align: center; white-space: nowrap; }
-.found { fill: none; stroke: var(--found); stroke-width: 3; pointer-events: none; }
-.found.cur { stroke-width: 5; }
+.found { fill: none; stroke: var(--found); stroke-width: 2; pointer-events: none; }
+.found.cur { stroke-width: 3.5; }
+.found.small { stroke-width: 1.5; }
+.found.small.cur { stroke-width: 2.5; }
 /* Notes and web addresses. */
 .sign { cursor: pointer; }
 .sign .area { fill: transparent; stroke: none; pointer-events: all; }
