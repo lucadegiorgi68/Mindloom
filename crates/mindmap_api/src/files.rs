@@ -14,6 +14,13 @@ pub(crate) struct CurrentFile {
     print: Option<u64>,
 }
 
+/// What is still being typed: the label of a node, the note of a node.
+#[derive(Default)]
+struct Typed {
+    label: Option<(u64, Vec<Line>)>,
+    note: Option<(u64, String)>,
+}
+
 pub(crate) struct Files {
     store: Store,
     /// What the recovery copy holds: a revision, and the text being typed.
@@ -54,24 +61,30 @@ impl Session {
         }
     }
 
-    /// Brings the recovery copy up to date. `typed` is the text of a node
-    /// still open in the editor: it goes in the copy, not in the map.
-    fn update_copy(&mut self, typed: Option<(u64, Vec<Line>)>) -> Result<(), String> {
+    /// Brings the recovery copy up to date. What is still being typed goes in
+    /// the copy, not in the map.
+    fn update_copy(&mut self, typed: Typed) -> Result<(), String> {
         let Some(f) = &mut self.files else {
             return Ok(());
         };
-        if typed.is_none() && !self.doc.is_modified() {
+        let typing = typed.label.is_some() || typed.note.is_some();
+        if !typing && !self.doc.is_modified() {
             self.drop_copy();
             return Ok(());
         }
-        let typed_key = typed.as_ref().map(|t| json!(t).to_string());
+        let typed_key = typing.then(|| json!([typed.label, typed.note]).to_string());
         let key = (self.doc.revision(), typed_key);
         if f.copied.as_ref() == Some(&key) {
             return Ok(());
         }
-        let with_text: Option<MindMap> = typed.map(|(node, lines)| {
+        let with_text: Option<MindMap> = typing.then(|| {
             let mut map = self.doc.map.clone();
-            map.set_rich_text(node, &lines);
+            if let Some((node, lines)) = &typed.label {
+                map.set_rich_text(*node, lines);
+            }
+            if let Some((node, note)) = &typed.note {
+                map.set_note(*node, mindmap_core::notes::note(note));
+            }
             map
         });
         let file = self.file.as_ref();
@@ -124,14 +137,18 @@ impl Session {
             }
             "save_file" => return self.save_file(a),
             "update_recovery" => {
-                let typed = match a.get("lines") {
+                let label = match a.get("lines") {
                     Some(v) => Some((
                         id(a, "id")?,
                         serde_json::from_value(v.clone()).map_err(|_| "unreadable 'lines'")?,
                     )),
                     None => None,
                 };
-                self.update_copy(typed)?;
+                let note = match a.get("note") {
+                    Some(n) => Some((id(n, "id")?, text(n, "text")?.to_string())),
+                    None => None,
+                };
+                self.update_copy(Typed { label, note })?;
                 return Ok(json!({}));
             }
             "drop_recovery" => {
@@ -154,7 +171,7 @@ impl Session {
                 let file = r.file.map(|path| CurrentFile { path, print });
                 self.replace_map(Document::new_unsaved(r.map), file);
                 // The old copy goes only once this run has its own.
-                if self.update_copy(None).is_ok() {
+                if self.update_copy(Typed::default()).is_ok() {
                     if let Some(f) = &mut self.files {
                         let _ = f.store.discard(copy);
                     }

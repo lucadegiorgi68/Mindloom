@@ -12,6 +12,7 @@ pub mod icons;
 pub mod layout;
 pub mod links;
 pub mod model;
+pub mod notes;
 pub mod organic;
 pub mod rich;
 pub mod scene;

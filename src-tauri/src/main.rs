@@ -22,6 +22,16 @@ fn run_command(
         .invoke(&name, &args)
 }
 
+/// Opens the web address of a node in the browser of the computer. The page can
+/// only name the node: `mindmap_api` gives the address, after checking its kind.
+#[tauri::command]
+fn open_link(state: State<'_, App>, id: u64) -> Result<(), String> {
+    let found = run_command(state, "web_address".into(), serde_json::json!({ "id": id }))?;
+    let address = found["address"].as_str().ok_or("this node has no address")?;
+    tauri_plugin_opener::open_url(address, None::<&str>)
+        .map_err(|e| format!("could not open {address}: {e}"))
+}
+
 #[tauri::command]
 fn write_file(path: String, contents: String) -> Result<(), String> {
     mindmap_api::write_file(std::path::Path::new(&path), &contents)
@@ -79,7 +89,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![run_command, write_file, read_file])
+        .invoke_handler(tauri::generate_handler![run_command, open_link, write_file, read_file])
         .run(tauri::generate_context!())
         .expect("error while running Mindloom");
 }

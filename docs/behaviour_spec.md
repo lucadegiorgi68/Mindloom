@@ -353,6 +353,77 @@ Out of scope: a fill of another colour than the node's, gradients, shadows,
 patterns, several icons on one node, coloured or emoji icons, icons drawn or
 imported by the user (a picture does that), icons free on the canvas.
 
+## Notes and web links (implemented)
+Goal: details and sources stay with the node they belong to, without filling the
+drawing.
+
+Notes
+* Every node, central ideas included, can have one note: plain text on as many
+  lines as needed, up to 20,000 characters.
+* The Note button of the format bar, or key N, opens the note of the selected
+  node in a panel on the right side of the window. The map stays visible and can
+  be used meanwhile.
+* With the panel open, selecting another node shows the note of that node. With
+  nothing selected the panel says so and cannot be written in.
+* What is written is kept without a button to confirm: when the panel is closed
+  (Esc or its close button), when another node is selected, and before any other
+  command. Each time is one undo step, and none if the text is the same.
+* Text still being typed counts as an unsaved change: it is included in a save
+  and in the recovery copy, like that of a label.
+* An empty note, or one of only blanks, is no note.
+
+Web links
+* Every node can have one web address, given with the Web button of the format
+  bar or key K. A small panel has a box for the address and the buttons Open and
+  Remove. Enter confirms, Esc leaves the address as it was.
+* Accepted: addresses that start with http, https or mailto, up to 2,000
+  characters. One written without a beginning, such as example.org, gets https,
+  and a mail address such as name@example.org gets mailto. Anything else
+  is refused with a message and nothing changes.
+* Giving, changing or removing the address is one undo step each.
+
+Signs on the node
+* A node with a note shows a small note sign, one with an address a small link
+  sign, to the right of the text and centred on its height; the note comes first.
+  With a picture they are to the right of the caption, or under the picture if
+  there is no caption.
+* They take the colour of the icon of the node, or the one it would have, and
+  follow the size of the text. They make room in the layout, and the underline
+  runs below them too. They stay visible while the text is being edited.
+* Resting the pointer on a sign shows the beginning of the note, or the whole
+  address. A click on the note sign selects the node and opens the panel. A click
+  on the link sign opens the address. A drag that starts on a sign moves the node.
+
+Opening an address
+* An address opens in the default browser, or mail program, of the computer, never
+  inside Mindloom, and only after a click of the user on the sign or on Open.
+* The kind of address is checked again at that moment. One of another kind, from a
+  damaged or foreign file, is kept as it is but is never opened: a message
+  says so.
+* Mindloom never contacts the address itself: no previews, titles or site icons.
+
+Copies, saving and export
+* Copy, cut, paste and duplicate keep notes and addresses. New nodes have none.
+* Both are saved in the `.mindloom` file as additions. Older files open as before.
+  An older version of the app opens a new file without them, and loses them if it
+  saves.
+* SVG: the signs are drawn. The link sign is a real link, if the address is of an
+  accepted kind, and the note sign shows the note when the pointer rests on it.
+* Markdown: the text of the node becomes a link, and the note follows it, indented
+  as a quotation.
+* OPML: the note and the address are written as attributes that other outliners
+  know (`_note` and `url`), and are read back on import. Line breaks are kept.
+* The plain text of a copied branch leaves both out.
+
+New dependency
+* The desktop app needs the official Tauri plugin that opens addresses (`opener`,
+  MIT or Apache 2.0), limited to the three accepted kinds. In the dev server the
+  browser opens a new tab.
+
+Out of scope: formatting, pictures and formulas in a note, several addresses on
+one node, addresses in the middle of a text, links to files on the computer or to
+other maps, searching in notes.
+
 ## Display options
 View (mind map, task board, whiteboard), dyslexia mode, large controls, map
 theme, auto layout, control points, auto focus (off, on, on plus), branch
@@ -384,7 +455,8 @@ duplicate, delete.
 | Radial layout, control points, choice between organic, dotted and straight branches | done |
 | Filled shapes, icons beside the text | done |
 | Other branch styles: dashed, wavy, zigzag, arrow | later |
-| Notes, task check marks, branch labels | next |
+| Notes and web links on nodes | done |
+| Task check marks, branch labels | next |
 | Themes, branch thickness slider, shadows, background, auto focus | next |
 | PNG and PDF export, templates, folders | later |
 | Task board, whiteboard, AI ideas, collaboration | not planned for now |

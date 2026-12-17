@@ -5,7 +5,7 @@ use crate::curve::branch_curve;
 use crate::geom::{Pt, Rect};
 use crate::icons::{self, Fill};
 use crate::layout::{
-    icon_rect, image_pad, label_rect, layout, place_runs, text_area, text_baseline,
+    icon_rect, image_pad, label_rect, layout, place_runs, sign_rects, text_area, text_baseline,
 };
 use crate::links::link_geometry;
 use crate::model::{BranchStyle, LinkArrow, LinkStyle, MindMap, NodeId, Shape, Side, LINK_GREY};
@@ -54,6 +54,9 @@ pub struct SceneNode {
     pub fill: Option<SceneFill>,
     #[serde(default)]
     pub icon: Option<SceneIcon>,
+    /// Signs for the note and the web address, after the text.
+    #[serde(default)]
+    pub signs: Vec<SceneSign>,
     /// Text and formulas one by one, already placed. Only for a label with
     /// formulas, mixed styles, lists or aligned lines: when not empty, it is
     /// drawn instead of `text`.
@@ -85,6 +88,23 @@ pub struct SceneIcon {
     pub color: String,
     /// False for a name the catalogue lacks: an empty dashed square.
     pub known: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SignKind {
+    Note,
+    Web,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SceneSign {
+    pub kind: SignKind,
+    pub rect: Rect,
+    pub color: String,
+    /// The drawing, by its name in the catalogue of icons.
+    pub icon: String,
+    /// The whole note, or the address.
+    pub text: String,
 }
 
 /// Grounds a soft fill is mixed with.
@@ -269,13 +289,30 @@ pub fn build_scene(map: &MindMap) -> Scene {
         });
         let area = text_area(map, n, &r);
         let fill = fill_of(map, id);
+        let ink = fill
+            .as_ref()
+            .map_or_else(|| color.clone(), |f| f.text_color.clone());
+        let contents = [
+            (SignKind::Note, "file-text", &n.note),
+            (SignKind::Web, "link", &n.web),
+        ];
+        let signs = contents
+            .into_iter()
+            .filter_map(|(kind, icon, text)| Some((kind, icon, text.as_ref()?)))
+            .zip(sign_rects(map, n, &r))
+            .map(|((kind, icon, text), rect)| SceneSign {
+                kind,
+                rect,
+                color: ink.clone(),
+                icon: icon.into(),
+                text: text.clone(),
+            })
+            .collect();
         let icon = map.shown_icon(id).zip(icon_rect(map, n, &r));
         let icon = icon.map(|(i, rect)| SceneIcon {
             name: i.name.clone(),
             rect,
-            color: fill
-                .as_ref()
-                .map_or_else(|| color.clone(), |f| f.text_color.clone()),
+            color: ink.clone(),
             known: icons::find(&i.name).is_some(),
         });
         nodes.push(SceneNode {
@@ -317,6 +354,7 @@ pub fn build_scene(map: &MindMap) -> Scene {
             }),
             fill,
             icon,
+            signs,
             runs: place_runs(map, n, &area),
         });
         if n.collapsed {

@@ -71,6 +71,21 @@ button.ico text { fill: currentColor; stroke: none; font-size: 8px; font-weight:
 #bg-color { width: 30px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
 .seg svg .tint { fill: var(--fg); fill-opacity: 0.25; }
 .seg button.on svg .tint { fill: var(--accent); }
+/* Notes and web addresses. */
+.sign { cursor: pointer; }
+.sign .area { fill: transparent; stroke: none; pointer-events: all; }
+.sign:hover { opacity: 0.65; }
+#webpick { position: fixed; z-index: 6; transform: translateX(-50%); width: min(400px, calc(100vw - 16px)); display: flex;
+  gap: 4px; padding: 8px; background: var(--bar); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
+#w-address { flex: 1; min-width: 0; font: inherit; font-size: 13px; padding: 5px 8px; color: var(--fg);
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+#notepanel { position: fixed; right: 10px; bottom: 140px; z-index: 4; width: min(300px, calc(100vw - 20px)); display: flex;
+  flex-direction: column; gap: 6px; padding: 10px; background: var(--bar); border: 1px solid var(--line);
+  border-radius: 14px; box-shadow: var(--shadow); }
+.np-head { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+#np-node { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+#np-text { flex: 1; min-height: 60px; resize: none; font: inherit; font-size: 14px; line-height: 1.45; padding: 8px;
+  color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
 /* The icon picker. */
 #iconpick { position: fixed; z-index: 6; transform: translateX(-50%); width: min(430px, calc(100vw - 16px)); padding: 8px;
   background: var(--bar); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }

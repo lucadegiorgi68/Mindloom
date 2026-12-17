@@ -97,7 +97,7 @@ system font; outside the formula they use the font of the node.
 ## Develop
 
 ```
-cargo test                                              # 193 tests
+cargo test                                              # 206 tests
 cargo run -p mindmap_api --example dev_server           # UI at http://127.0.0.1:5173
 cargo run -p mindmap_io --example sample -- out.svg     # render a sample map
 ```
@@ -163,6 +163,17 @@ icon. A node has either a picture or an icon.
 The icons are Lucide 1.94.0 (ISC, with a part under MIT), unchanged, in
 `ui/vendor/lucide` with their licence. To add one, put its `.svg` there and its
 name in a group of `crates/mindmap_core/src/icons.rs`.
+
+## Notes and web links
+
+The Note button of the format bar, or `N`, opens a panel for the note of the
+selected node: plain text, kept by itself when you close the panel or go to
+another node. The Web button, or `K`, gives the node a web or mail address.
+
+A node shows a small sign for each, after its text. Rest the pointer on it to
+read the note or the address, click it to open them. Addresses open in the
+browser of the computer, only after a click, and only if they are http, https or
+mailto. Both are in the SVG, Markdown and OPML exports, and OPML reads them back.
 
 ## Pictures
 

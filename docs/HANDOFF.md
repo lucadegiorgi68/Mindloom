@@ -42,10 +42,11 @@ Fatto:
 * Riorganizzare i rami: frecce per spostare la selezione, Alt con le frecce per ordine e lato, cambio di lato trascinando oltre il centro, copia, taglia, incolla e duplica di un ramo intero. La logica sta in `crates/mindmap_core/src/branches.rs`, i comandi in `crates/mindmap_api/src/branches.rs`. Il ramo copiato viaggia negli appunti come HTML (attributo `data-mindloom`) e viene controllato quando si incolla.
 * Disposizione a raggiera (le mappe vecchie restano a colonne, campo `layout`), punti di controllo sui rami (campo `bend`) e scelta tra ramo organico, punteggiato e dritto. La forma dei rami sta in `crates/mindmap_core/src/curve.rs`, l'arco dei rami principali in `place_arc` di `layout.rs`.
 * Forme piene (campo `fill`: vuota, tenue, piena, nel colore del nodo) e icone accanto al testo o sopra (campo `icon`: nome, posto, dimensione). Le 126 icone sono di Lucide 1.94.0, senza modifiche, in `ui/vendor/lucide`; catalogo e gruppi stanno in `crates/mindmap_core/src/icons.rs`, i comandi in `crates/mindmap_api/src/decor.rs`. La UI riceve i disegni dal comando `icons`.
+* Note e link web sui nodi (campi `note` e `web`), con un segno dopo il testo (`sign_rects` di `layout.rs`). Controllo degli indirizzi in `crates/mindmap_core/src/notes.rs`, comandi in `crates/mindmap_api/src/notes.rs`. Nell'app li apre il comando `open_link` del guscio, con il plugin Tauri `opener` (MIT o Apache 2.0): la pagina indica solo il nodo, l'indirizzo lo dà Rust.
 
 Prossimo:
 
-* Note, spunte attività, etichette sui rami.
+* Spunte attività, etichette sui rami.
 * Temi, cursore spessore ramo, ombre, sfondo, auto focus.
 
 Più avanti: export PNG e PDF, template, cartelle.
@@ -61,6 +62,6 @@ Non previsto per ora: task board, whiteboard, idee con AI, collaborazione.
 ## Come riprendere
 
 1. Apri la cartella del progetto con Claude. `CLAUDE.md` viene letto da solo e importa piano, specifica e questo file.
-2. Esegui `cargo test` e controlla che i 193 test passino, oppure guarda la CI su GitHub.
+2. Esegui `cargo test` e controlla che i 206 test passino, oppure guarda la CI su GitHub.
 3. Avvia il dev server e apri la UI nel browser.
 4. Parti dal primo punto di "Prossimo".

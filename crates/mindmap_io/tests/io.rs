@@ -417,3 +417,67 @@ fn an_unknown_icon_is_a_dashed_square_and_keeps_its_name() {
     assert!(svg.contains("stroke-dasharray=\"3 4\"") && !svg.contains("<b>"));
     assert!(to_markdown(&m).contains("* (<b> new)\n"));
 }
+
+fn annotated(note: &str, web: &str) -> MindMap {
+    let mut m = MindMap::new("Root");
+    let a = m.add_child(1, "A").unwrap();
+    m.add_child(a, "B").unwrap();
+    for id in [1, a] {
+        m.set_note(id, Some(note.into()));
+        m.set_web(id, Some(web.into()));
+    }
+    m
+}
+
+#[test]
+fn notes_and_addresses_are_saved_and_older_files_have_none() {
+    let m = annotated("One\n\ntwo", "https://example.org");
+    let back = from_json(&to_json(&m)).unwrap();
+    assert_eq!(back.nodes[&2].note, m.nodes[&2].note);
+    assert_eq!(back.nodes[&2].web, m.nodes[&2].web);
+    let mut v: serde_json::Value = serde_json::from_str(&to_json(&m)).unwrap();
+    for n in v["map"]["nodes"].as_object_mut().unwrap().values_mut() {
+        n.as_object_mut().unwrap().remove("note");
+        n.as_object_mut().unwrap().remove("web");
+    }
+    let old = from_json(&v.to_string()).unwrap();
+    assert!(old.nodes[&2].note.is_none() && old.nodes[&2].web.is_none());
+}
+
+#[test]
+fn opml_keeps_notes_and_addresses() {
+    let m = annotated("a > b, \"c\" & <d>\n\tlast &#10;", "https://e.org/?a=1&b=2");
+    let back = from_opml(&to_opml(&m)).unwrap();
+    assert_eq!(back.nodes.len(), 3);
+    for id in [1, 2] {
+        assert_eq!(back.nodes[&id].note, m.nodes[&id].note);
+        assert_eq!(back.nodes[&id].web, m.nodes[&id].web);
+    }
+    // As other programs write it, with a bare `>`.
+    let other = "<opml version=\"2.0\"><body><outline _note=\"x > y&#xA;z\" \
+                 text=\"One\"><outline text=\"It's\" type=\"link\" url=\"http://e.org\"/>\
+                 </outline></body></opml>";
+    let m = from_opml(other).unwrap();
+    assert_eq!(m.nodes[&1].text, "One");
+    assert_eq!(m.nodes[&1].note.as_deref(), Some("x > y\nz"));
+    assert_eq!(m.nodes[&2].text, "It's");
+    assert_eq!(m.nodes[&2].web.as_deref(), Some("http://e.org"));
+}
+
+#[test]
+fn markdown_links_the_text_and_quotes_the_note() {
+    let md = to_markdown(&annotated("One\n\ntwo", "https://e.org/a_(b)"));
+    assert!(md.starts_with("# [Root](<https://e.org/a_(b)>)\n\n> One\n>\n> two\n\n* "));
+    assert!(md.contains("* [A](<https://e.org/a_(b)>)\n  > One\n  >\n  > two\n  * B\n"));
+    assert!(!to_outline(&annotated("One", "https://e.org")).contains("One"));
+}
+
+#[test]
+fn svg_links_only_addresses_that_can_be_opened() {
+    let svg = to_svg(&annotated("a <b>", "https://e.org/?a&b"));
+    assert!(svg.contains("<a href=\"https://e.org/?a&amp;b\""));
+    assert!(svg.contains("<title>a &lt;b&gt;</title>"));
+    let odd = annotated("x", "javascript:alert(1)");
+    assert!(!to_svg(&odd).contains("<a "));
+    assert!(!to_markdown(&odd).contains("javascript"));
+}

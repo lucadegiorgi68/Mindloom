@@ -30,6 +30,11 @@ const UNDERLINE_CLEAR: f32 = 4.0;
 const ICON_GAP: f32 = 0.4;
 const ICON_GAP_MIN: f32 = 8.0;
 
+/// Side of the signs for a note and an address, and the space between them, in
+/// sizes of the text.
+const SIGN_SIZE: f32 = 0.8;
+const SIGN_GAP: f32 = 0.3;
+
 /// Padding around the picture of an image node.
 pub fn image_pad(framed: bool) -> f32 {
     if framed {
@@ -76,24 +81,44 @@ fn text_size(map: &MindMap, n: &Node) -> (f32, f32) {
 
 /// Side of an icon, and its distance from the text.
 fn icon_size(n: &Node, icon: &NodeIcon) -> (f32, f32) {
-    let gap = (n.font_size * ICON_GAP).max(ICON_GAP_MIN);
-    (n.font_size * icon.size.scale(), gap)
+    (n.font_size * icon.size.scale(), icon_gap(n))
+}
+
+fn icon_gap(n: &Node) -> f32 {
+    (n.font_size * ICON_GAP).max(ICON_GAP_MIN)
+}
+
+/// Width of the signs of a node, side by side.
+fn signs_width(n: &Node) -> f32 {
+    let count = n.signs() as f32;
+    n.font_size * (SIGN_SIZE * count + SIGN_GAP * (count - 1.0).max(0.0))
+}
+
+/// Room the signs take after the text, with the gap before them.
+fn signs_room(n: &Node) -> f32 {
+    if n.signs() == 0 {
+        0.0
+    } else {
+        icon_gap(n) + signs_width(n)
+    }
 }
 
 fn no_text(n: &Node) -> bool {
     n.text.trim().is_empty()
 }
 
-/// Size of a node without a picture: its text, and its icon if it has one.
+/// Size of a node without a picture: its text, its icon and its signs.
 fn content_size(map: &MindMap, n: &Node) -> (f32, f32) {
     let (w, h) = text_size(map, n);
+    let signs = signs_room(n);
+    let w = w + signs;
     let Some(icon) = map.shown_icon(n.id) else {
         return (w, h);
     };
     let (side, gap) = icon_size(n, icon);
     let (px, py) = padding(n);
     if no_text(n) {
-        return (side + px, side + py);
+        return (side + px + signs, side + py);
     }
     match icon.place {
         IconPlace::Left => (w + side + gap, h.max(side + py)),
@@ -101,10 +126,19 @@ fn content_size(map: &MindMap, n: &Node) -> (f32, f32) {
     }
 }
 
-/// The part of a node its text has for itself: all of it, or what its icon
-/// leaves. It is as high as the node would be without the icon, so a text is
+/// The part of a node its text has for itself: all of it, or what its icon and
+/// its signs leave. It is as high as the node would be without the icon, so a text is
 /// placed in it as in a node of its own.
 pub fn text_area(map: &MindMap, n: &Node, r: &Rect) -> Rect {
+    if map.node_image_size(n.id).is_some() && n.text.is_empty() {
+        return *r; // the signs are under the picture
+    }
+    let signs = signs_room(n);
+    let r = &Rect {
+        cx: r.cx - signs / 2.0,
+        w: r.w - signs,
+        ..*r
+    };
     let icon = match map.shown_icon(n.id) {
         Some(i) if !no_text(n) => i,
         _ => return *r,
@@ -133,7 +167,7 @@ pub fn icon_rect(map: &MindMap, n: &Node, r: &Rect) -> Option<Rect> {
     let (side, _) = icon_size(n, icon);
     let (px, py) = padding(n);
     let (cx, mut cy) = if no_text(n) {
-        (r.cx, r.cy)
+        (text_area(map, n, r).cx, r.cy)
     } else if icon.place == IconPlace::Left {
         // Level with the text as it is seen, not with its area.
         let text = label_rect(map, n, &text_area(map, n, r));
@@ -150,6 +184,36 @@ pub fn icon_rect(map: &MindMap, n: &Node, r: &Rect) -> Option<Rect> {
         w: side,
         h: side,
     })
+}
+
+/// Where the signs of a node go: after the text, level with it, the note first.
+/// Under a picture without a caption.
+pub fn sign_rects(map: &MindMap, n: &Node, r: &Rect) -> Vec<Rect> {
+    let side = n.font_size * SIGN_SIZE;
+    let framed = n.shape != crate::model::Shape::None;
+    let area = text_area(map, n, r);
+    let (left, cy) = if map.node_image_size(n.id).is_some() && n.text.is_empty() {
+        let bottom = r.bottom() - image_pad(framed);
+        (r.cx - signs_width(n) / 2.0, bottom - side / 2.0)
+    } else if let Some(icon) = icon_rect(map, n, r).filter(|_| no_text(n)) {
+        (icon.right() + icon_gap(n), icon.cy)
+    } else {
+        let width = label_size(n, content::block(map, n).as_ref()).0;
+        let space = label_space(map, n, width);
+        let text = label_rect(map, n, &area);
+        (
+            area.cx + space / 2.0 + icon_gap(n),
+            text.map_or(area.cy, |t| t.cy),
+        )
+    };
+    (0..n.signs())
+        .map(|i| Rect {
+            cx: left + side / 2.0 + i as f32 * n.font_size * (SIGN_SIZE + SIGN_GAP),
+            cy,
+            w: side,
+            h: side,
+        })
+        .collect()
 }
 
 /// Baseline of the last line of a plain label, in the area of the text.
@@ -200,10 +264,10 @@ pub fn label_rect(map: &MindMap, n: &Node, r: &Rect) -> Option<Rect> {
 }
 
 /// The width in which the lines of a label are aligned: that of the label, or
-/// of the picture it is the caption of, if larger.
+/// of the picture it is the caption of, less its signs, if larger.
 fn label_space(map: &MindMap, n: &Node, width: f32) -> f32 {
     match map.node_image_size(n.id) {
-        Some((iw, _)) if rich::is_aligned(n) => width.max(iw),
+        Some((iw, _)) if rich::is_aligned(n) => width.max(iw - signs_room(n)),
         _ => width,
     }
 }
@@ -239,11 +303,14 @@ pub fn layout(map: &MindMap) -> BTreeMap<NodeId, Rect> {
             Some((iw, ih)) => {
                 let pad = image_pad(framed) * 2.0;
                 let (lw, lh) = label_size(n, content::block(map, n).as_ref());
-                if n.text.is_empty() {
+                if n.text.is_empty() && n.signs() > 0 {
+                    let under = CAPTION_GAP + n.font_size * SIGN_SIZE;
+                    (iw.max(signs_width(n)) + pad, ih + under + pad)
+                } else if n.text.is_empty() {
                     (iw + pad, ih + pad)
                 } else {
                     // Some air beside a caption wider than its picture.
-                    (iw.max(lw + 14.0) + pad, ih + CAPTION_GAP + lh + pad)
+                    (iw.max(lw + 14.0 + signs_room(n)) + pad, ih + CAPTION_GAP + lh + pad)
                 }
             }
             None => content_size(map, n),
