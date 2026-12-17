@@ -30,6 +30,7 @@ async function call(cmd, args = {}) {
 // when the turn of the command comes.
 let queue = Promise.resolve();
 function act(cmd, args = {}) {
+  if (cmd !== 'set_note') keepNote(); // what is being written comes first
   const run = async () => {
     try {
       const st = await call(cmd, typeof args === 'function' ? await args() : args);
@@ -109,6 +110,7 @@ function render() {
   updateFormatBar();
   updateLinkBar();
   updateImageBar();
+  updateNotePanel();
 }
 
 function drawNode(n) {
@@ -133,6 +135,7 @@ function drawNode(n) {
     else el('rect', { ...box, class: 'imgph', 'data-nimg': n.id }, g);
   }
   if (n.icon) drawIcon(n.icon, g);
+  if (n.signs.length) drawSigns(n, g);
   if (editing && editing.id === n.id) return; // the editor overlay shows the text
   const bg = n.background;
   const ink = (bg || n.fill)?.text_color; // none: the colour of the page
@@ -226,10 +229,125 @@ function drawIcon(i, parent) {
   else el('rect', { x: 2, y: 2, width: 20, height: 20, rx: 3, 'stroke-dasharray': '3 4' }, g);
 }
 
+// ---------- Notes and web addresses ----------
+const signOf = (n, kind) => n?.signs.find((s) => s.kind === kind)?.text ?? '';
+function drawSigns(n, parent) {
+  const box = el('g', { class: 'signs' }, parent);
+  for (const s of n.signs) {
+    const r = s.rect, g = el('g', { class: 'sign', 'data-sign': s.kind, fill: 'none', stroke: s.color, 'stroke-width': 2,
+      'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+      transform: `translate(${r.cx - r.w / 2} ${r.cy - r.h / 2}) scale(${r.w / 24})` }, box);
+    g.innerHTML = iconBodies.get(s.icon) || '';
+    el('rect', { class: 'area', x: -2, y: -2, width: 28, height: 28 }, g);
+    const start = [...s.text].slice(0, 300).join('');
+    el('title', {}, g).textContent = s.kind === 'Note' && start !== s.text ? start + '\u2026' : s.text;
+  }
+}
+
+let noteOpen = false;
+let pad = { id: null, text: '' }; // whose note is in the panel, and as it is in the map
+const noteTyped = () => noteOpen && pad.id !== null && $('np-text').value !== pad.text;
+// Puts in the map what was written in the panel: one step.
+function keepNote() {
+  if (!noteTyped()) return;
+  pad.text = $('np-text').value;
+  act('set_note', { id: pad.id, text: pad.text });
+}
+function updateNotePanel() {
+  const panel = $('notepanel'), box = $('np-text');
+  panel.hidden = !noteOpen;
+  $('f-note').classList.toggle('on', noteOpen);
+  if (!noteOpen) return;
+  panel.style.top = $('toolbar').getBoundingClientRect().bottom + 8 + 'px';
+  if (pad.id !== sel) keepNote();
+  const n = sel === null ? null : nodeById(sel), text = signOf(n, 'Note');
+  // What is being written stays, whatever else is drawn again.
+  if (pad.id !== sel || !noteTyped()) {
+    if (box.value !== text) box.value = text;
+    pad = { id: n ? sel : null, text };
+  }
+  box.disabled = !n;
+  box.placeholder = n ? 'Write a note' : 'Select a node to see its note';
+  $('np-node').textContent = n ? n.text.replace(/\s+/g, ' ') : '';
+}
+// What the panel takes from the right side of the window.
+const noteRoom = () => (noteOpen ? $('notepanel').offsetWidth + 10 : 0);
+function openNote() {
+  noteOpen = true;
+  updateNotePanel();
+  if (sel !== null) ensureVisible(sel);
+  if (!$('np-text').disabled) $('np-text').focus();
+}
+function closeNote() {
+  keepNote();
+  noteOpen = false; pad = { id: null, text: '' };
+  $('np-text').blur();
+  updateNotePanel();
+}
+$('f-note').onclick = () => (noteOpen ? closeNote() : openNote());
+$('np-close').onclick = closeNote;
+// Keys in a box of text stay there, except those of the files.
+function ownKeys(e) {
+  const mod = e.ctrlKey || e.metaKey;
+  if (!(mod && 'son'.includes(e.key.toLowerCase()))) e.stopPropagation();
+}
+$('notepanel').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeNote(); } else ownKeys(e);
+});
+$('notepanel').addEventListener('paste', (e) => e.stopPropagation());
+
+let webOpen = null; // the node the address is being given to
+let webShown = ''; // its address as it is in the map
+function toggleWeb() {
+  webOpen = webOpen === sel ? null : sel;
+  bgOpen = iconOpen = null;
+  if (webOpen !== null) $('w-address').value = webShown = signOf(nodeById(sel), 'Web');
+  updateFormatBar();
+  if (webOpen !== null) $('w-address').select();
+}
+$('f-web').onclick = toggleWeb;
+function updateWebPicker(n) {
+  const box = $('webpick'), now = signOf(n, 'Web');
+  if (webOpen !== sel) webOpen = null;
+  box.hidden = webOpen === null || !n;
+  if (box.hidden) return;
+  if ($('w-address').value === webShown) $('w-address').value = now;
+  webShown = now;
+  $('w-remove').disabled = !now;
+  placeAbove(box, $('f-web'));
+}
+// Resolves to true if the address in the box is now that of the node.
+async function keepWeb() {
+  const id = webOpen, address = $('w-address').value;
+  return id !== null && (address === webShown || !!await act('set_web', { id, address }));
+}
+const closeWeb = () => { webOpen = null; $('w-address').blur(); updateFormatBar(); };
+$('webpick').addEventListener('keydown', async (e) => {
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeWeb(); }
+  else if (e.key === 'Enter' && e.target === $('w-address')) {
+    e.preventDefault(); e.stopPropagation();
+    const id = webOpen;
+    if (await keepWeb() && webOpen === id) closeWeb();
+  } else ownKeys(e);
+});
+$('webpick').addEventListener('paste', (e) => e.stopPropagation());
+$('w-open').onclick = async () => { const id = webOpen; if (await keepWeb()) openWeb(id); };
+$('w-remove').onclick = async () => { if (await act('set_web', { id: webOpen, address: null })) closeWeb(); };
+// Rust checks the address every time, and in the app opens it by itself.
+async function openWeb(id) {
+  try {
+    await queue;
+    if (tauri) await tauri.core.invoke('open_link', { id });
+    else window.open((await call('web_address', { id })).address, '_blank', 'noopener');
+  } catch (e) {
+    toast(String(e.message || e));
+  }
+}
+
 let iconOpen = null; // the node the picker is open for
 $('f-icon').onclick = () => {
   iconOpen = iconOpen === sel ? null : sel;
-  bgOpen = null;
+  bgOpen = webOpen = null;
   $('ic-search').value = ''; filterIcons();
   updateFormatBar();
   if (iconOpen !== null) $('ic-search').focus();
@@ -942,7 +1060,7 @@ for (const c of BACKGROUNDS) {
   i.onclick = () => setBackground(c);
   $('bg-swatches').appendChild(i);
 }
-$('f-background').onclick = () => { bgOpen = bgOpen === sel ? null : sel; iconOpen = null; updateFormatBar(); };
+$('f-background').onclick = () => { bgOpen = bgOpen === sel ? null : sel; iconOpen = webOpen = null; updateFormatBar(); };
 $('bg-none').onclick = () => setBackground(null);
 // While the colour is being chosen it is only shown; the choice is one step.
 $('bg-color').oninput = (e) => world.querySelector(`g[data-id="${sel}"] .textbg`)?.setAttribute('fill', e.target.value);
@@ -968,7 +1086,7 @@ $('f-bigger').onclick = () => { const m = meta(sel); m && act('set_format', { id
 function updateFormatBar() {
   const bar = $('formatbar');
   bar.hidden = sel === null || !!editing;
-  if (bar.hidden) { updateBackgroundPicker(null); updateIconPicker(null); return; }
+  if (bar.hidden) { updateBackgroundPicker(null); updateIconPicker(null); updateWebPicker(null); return; }
   const m = meta(sel), n = nodeById(sel);
   for (const b of document.querySelectorAll('#shapes button')) b.classList.toggle('on', b.dataset.shape === m.shape);
   for (const b of document.querySelectorAll('#f-branch button')) b.classList.toggle('on', b.dataset.style === m.branch_style);
@@ -979,6 +1097,8 @@ function updateFormatBar() {
   $('f-icon').disabled = !!n.image;
   $('f-icon').classList.toggle('on', !!n.icon);
   updateIconPicker(m, n);
+  $('f-web').classList.toggle('on', !!signOf(n, 'Web'));
+  updateWebPicker(n);
   $('f-font').value = m.font;
   $('f-bold').classList.toggle('on', m.bold);
   $('f-italic').classList.toggle('on', m.italic);
@@ -1013,6 +1133,7 @@ svg.addEventListener('pointerdown', (e) => {
   const plus = e.target.closest('[data-plus]');
   if (plus) { e.stopPropagation(); addChild(Number(plus.getAttribute('data-plus'))); return; }
   const hit = e.target.closest('[data-id]');
+  const sign = e.target.closest('[data-sign]')?.getAttribute('data-sign');
   const linkHit = e.target.closest('[data-link]');
   svg.setPointerCapture(e.pointerId);
   if (linkMode) {
@@ -1071,9 +1192,9 @@ svg.addEventListener('pointerdown', (e) => {
       setTimeout(() => startEdit(id, false), 0);
       return;
     }
-    lastDown = { id, t: now };
+    lastDown = sign ? { id: -1, t: 0 } : { id, t: now };
     sel = id; render();
-    drag = { kind: 'node', id, sx: e.clientX, sy: e.clientY, moved: false, shift: e.shiftKey };
+    drag = { kind: 'node', id, sx: e.clientX, sy: e.clientY, moved: false, shift: e.shiftKey, sign };
   } else {
     sel = null; render();
     drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y };
@@ -1190,6 +1311,10 @@ svg.addEventListener('pointerup', async (e) => {
   }
   if (d && d.kind === 'free') {
     if (d.moved) await act('move_free_image', { id: d.id, dx: (e.clientX - d.sx) / view.k, dy: (e.clientY - d.sy) / view.k });
+    return;
+  }
+  if (d && d.sign && !d.moved) {
+    if (d.sign === 'Note') openNote(); else openWeb(d.id);
     return;
   }
   if (!d || d.kind !== 'node' || !d.moved) return;
@@ -1418,9 +1543,11 @@ function focusEditor(selectAll) {
 }
 
 // `beside` and `below` keep its left or its top still while it grows.
-function placeEditor(sx, sy, fontSize, stack, bg, { beside = '', below = '', room = 0 } = {}) {
+function placeEditor(sx, sy, fontSize, stack, bg, { beside = '', below = '', room = 0, after = 0 } = {}) {
   editor.dataset.beside = beside; editor.dataset.below = below;
-  editor.style.maxWidth = beside ? `calc(100vw - ${room + 40}px)` : '';
+  editor.dataset.after = after;
+  const taken = room + after + noteRoom();
+  editor.style.maxWidth = taken ? `max(160px, calc(100vw - ${taken + 40}px))` : '';
   editor.style.fontFamily = stack || stackOf('Open Sans');
   editor.style.fontSize = fontSize * view.k + 'px';
   editor.style.background = bg ? bg.color : '';
@@ -1434,7 +1561,7 @@ function placeEditor(sx, sy, fontSize, stack, bg, { beside = '', below = '', roo
 function ensureVisible(id) {
   const n = nodeById(id);
   if (!n) return;
-  const r = n.rect, m = { l: 40, r: 40, t: 90, b: 120 };
+  const r = n.rect, m = { l: 40, r: 40 + noteRoom(), t: 90, b: 120 };
   const x0 = view.x + (r.cx - r.w / 2) * view.k, x1 = view.x + (r.cx + r.w / 2) * view.k;
   const y0 = view.y + (r.cy - r.h / 2) * view.k, y1 = view.y + (r.cy + r.h / 2) * view.k;
   if (x1 > innerWidth - m.r) view.x -= x1 - (innerWidth - m.r);
@@ -1463,7 +1590,11 @@ function startEdit(id, fresh, keepValue = false) {
   const icon = n.icon?.rect, at = {};
   if (icon && meta(id).icon.place === 'Above') at.below = view.y + (icon.cy + icon.h / 2) * view.k + 2;
   else if (icon) { at.beside = view.x + (icon.cx + icon.w / 2) * view.k + 2; at.room = icon.w * view.k; }
-  placeEditor(view.x + r.cx * view.k, view.y + (at.beside ? icon.cy : ey) * view.k, n.font_size, n.font_stack,
+  if (n.signs.length) {
+    const first = n.signs[0].rect, last = n.signs.at(-1).rect;
+    at.after = (last.cx - first.cx + first.w) * view.k + 8;
+  }
+  placeEditor(view.x + n.text_x * view.k, view.y + (at.beside ? icon.cy : ey) * view.k, n.font_size, n.font_stack,
     n.background || n.fill, at);
   if (!keepValue) focusEditor(!wasPending);
   else if (document.activeElement !== editor) focusEditor(false);
@@ -1497,14 +1628,22 @@ function sizeEditor(sx, sy) {
   editor.style.left = '0px';
   const w = editor.offsetWidth, h = editor.offsetHeight;
   const { beside, below } = editor.dataset;
-  const over = beside ? +beside + w + 10 - innerWidth : 0;
+  const edge = innerWidth - 10 - editor.dataset.after - noteRoom(); // signs go after it
+  const over = beside ? +beside + w - edge : 0;
   if (over > 0) {
     // At the edge of the window the map moves, not the editor over the icon.
     view.x -= over; applyView();
     editor.dataset.beside = +beside - over; editor.dataset.sx = sx - over;
   }
-  editor.style.left = Math.max(10, beside ? +beside - Math.max(0, over) : Math.min(innerWidth - w - 10, sx - w / 2)) + 'px';
+  editor.style.left = Math.max(10, beside ? +beside - Math.max(0, over) : Math.min(edge - w, sx - w / 2)) + 'px';
   editor.style.top = (below ? +below : sy - h / 2) + 'px';
+  // The signs of the node stay in sight, after the editor.
+  const signs = editing && nodeById(editing.id)?.signs;
+  if (signs?.length) {
+    const left = signs[0].rect.cx - signs[0].rect.w / 2;
+    const right = toWorld(parseFloat(editor.style.left) + w + 6, 0).x;
+    world.querySelector(`g[data-id="${editing.id}"] .signs`)?.setAttribute('transform', `translate(${Math.max(0, right - left)} 0)`);
+  }
 }
 function editorChanged() {
   settleSizes();
@@ -1669,6 +1808,7 @@ async function pickFile(filters, accept) {
 // Puts the text being typed in the map and waits for every command under way.
 async function settle() {
   if (editing) commitEdit();
+  keepNote();
   let seen;
   do {
     seen = queue;
@@ -1810,7 +1950,7 @@ function fileKey(e) {
 
 // In a browser, leaving the page loses the map: let it ask.
 if (!tauri) addEventListener('beforeunload', (e) => {
-  const typed = editing && JSON.stringify(readEditor()) !== editing.before;
+  const typed = noteTyped() || (editing && JSON.stringify(readEditor()) !== editing.before);
   if (S?.modified || typed) { e.preventDefault(); e.returnValue = true; }
 });
 
@@ -1846,6 +1986,7 @@ async function updateRecovery() {
       const lines = readEditor();
       if (JSON.stringify(lines) !== editing.before) typed = { id: editing.id, lines };
     }
+    if (noteTyped()) typed.note = { id: pad.id, text: $('np-text').value };
     await call('update_recovery', typed);
     copyFailed = false;
   } catch (e) {
@@ -1904,6 +2045,7 @@ function showWindowTitle() {
 }
 
 async function doExport(format) {
+  keepNote(); await queue;
   const r = await call('export', { format });
   const info = {
     svg: ['svg', 'image/svg+xml', 'SVG image'],
@@ -1980,7 +2122,9 @@ function onKey(e) {
   else if (!mod && !e.altKey && e.key.toLowerCase() === 'i') { e.preventDefault(); $(e.shiftKey ? 'b-img-free' : 'b-img-node').click(); }
   else if (selLink !== null && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); act('delete_link', { id: selLink }); }
   else if (!mod && !e.altKey && e.key.toLowerCase() === 'c') { e.preventDefault(); addCentralIdea(); }
+  else if (!mod && !e.altKey && e.key.toLowerCase() === 'n') { e.preventDefault(); openNote(); }
   else if (sel === null) return;
+  else if (!mod && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if (webOpen === null) toggleWeb(); }
   else if (e.key === 'l' || e.key === 'L') { e.preventDefault(); startLink(); }
   else if (e.key === 'Tab') { e.preventDefault(); addChild(sel); }
   else if (e.key === 'Enter') { e.preventDefault(); addSibling(sel); }

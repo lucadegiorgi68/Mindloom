@@ -290,3 +290,17 @@ fn a_session_without_files_refuses_file_commands() {
         .invoke("discard_recovery", &json!({"copy": "../x"}))
         .is_err());
 }
+
+#[test]
+fn the_copy_includes_the_note_being_typed() {
+    let t = Temp::new();
+    let mut s = t.session();
+    let typed = json!({"note": {"id": 1, "text": "Half a thought"}});
+    run(&mut s, "update_recovery", typed);
+    assert!(s.doc.map.nodes[&1].note.is_none());
+    drop(s);
+    let mut s = t.session();
+    let found = copies(&mut s);
+    run(&mut s, "recover", json!({"copy": found[0]["id"]}));
+    assert_eq!(s.doc.map.nodes[&1].note.as_deref(), Some("Half a thought"));
+}

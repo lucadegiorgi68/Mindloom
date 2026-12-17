@@ -192,6 +192,13 @@ pub struct Node {
     /// Icon beside the text. Older files lack it.
     #[serde(default)]
     pub icon: Option<NodeIcon>,
+    /// Plain text kept with the node, not drawn. Older files lack it.
+    #[serde(default)]
+    pub note: Option<String>,
+    /// Web or mail address. From a file it can be anything: `notes::can_open`
+    /// tells. Older files lack it.
+    #[serde(default)]
+    pub web: Option<String>,
 }
 
 fn default_font() -> String {
@@ -226,6 +233,8 @@ impl Node {
             image: None,
             fill: Fill::None,
             icon: None,
+            note: None,
+            web: None,
         }
     }
 }

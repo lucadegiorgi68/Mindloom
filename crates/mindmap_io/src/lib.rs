@@ -4,8 +4,8 @@ mod fontdata;
 use mindmap_core::content::{self, Piece, Run, Segment};
 use mindmap_core::rich::{self, ListKind, Marks};
 use mindmap_core::{
-    build_scene, icons,
-    scene::{Scene, SceneIcon},
+    build_scene, icons, notes,
+    scene::{Scene, SceneIcon, SceneSign, SignKind},
     BranchStyle, FormulaRender, ImageAsset, LinkStyle, MindMap, Node,
     Shape,
 };
@@ -101,15 +101,38 @@ fn image_tag(assets: &BTreeMap<u64, ImageAsset>, asset: u64, r: &mindmap_core::R
 
 /// One icon, as SVG elements. An unknown one is an empty dashed square.
 fn icon_tag(icon: &SceneIcon) -> String {
-    let body = match icons::find(&icon.name) {
+    drawing_tag(&icon.name, &icon.rect, &icon.color, "")
+}
+
+/// The sign of a note shows it when the pointer rests there, and that of an
+/// address is a link, if it can be opened.
+fn sign_tag(sign: &SceneSign) -> String {
+    // The square takes the pointer between the lines of the drawing too.
+    let more = format!(
+        "<title>{}</title><rect width=\"24\" height=\"24\" stroke=\"none\" pointer-events=\"all\"/>",
+        esc(&sign.text)
+    );
+    let drawing = drawing_tag(&sign.icon, &sign.rect, &sign.color, &more);
+    if sign.kind == SignKind::Web && notes::can_open(&sign.text) {
+        format!(
+            "<a href=\"{}\" target=\"_blank\" rel=\"noopener\">{drawing}</a>",
+            esc(&sign.text)
+        )
+    } else {
+        drawing
+    }
+}
+
+fn drawing_tag(name: &str, r: &mindmap_core::Rect, color: &str, more: &str) -> String {
+    let body = match icons::find(name) {
         Some(i) => i.body(),
         None => {
             "<rect x=\"2\" y=\"2\" width=\"20\" height=\"20\" rx=\"3\" stroke-dasharray=\"3 4\"/>".into()
         }
     };
     format!(
-        "<g transform=\"translate({:.1} {:.1}) scale({:.4})\" fill=\"none\" stroke=\"{}\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\">{body}</g>",
-        icon.rect.left(), icon.rect.top(), icon.rect.w / icons::ICON_GRID, esc(&icon.color)
+        "<g transform=\"translate({:.1} {:.1}) scale({:.4})\" fill=\"none\" stroke=\"{}\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\">{more}{body}</g>",
+        r.left(), r.top(), r.w / icons::ICON_GRID, esc(color)
     )
 }
 
@@ -223,6 +246,9 @@ pub fn scene_to_svg_with(
         }
         if let Some(icon) = &n.icon {
             s.push_str(&icon_tag(icon));
+        }
+        for sign in &n.signs {
+            s.push_str(&sign_tag(sign));
         }
         let mut fg = n.fill.as_ref().map_or(fg, |f| f.text_color.as_str());
         if let Some(b) = &n.background {
@@ -463,6 +489,22 @@ fn only_icon(map: &MindMap, n: &Node) -> Option<String> {
     Some(format!("({})", name.join(" ")))
 }
 
+/// A text that leads to an address, or the address alone without a text.
+fn markdown_link(text: &str, web: &str) -> String {
+    let text = if text.is_empty() { web } else { text };
+    let text = if text.matches('[').count() == text.matches(']').count() {
+        text.to_string()
+    } else {
+        text.replace('[', "\\[").replace(']', "\\]")
+    };
+    // Between angle brackets an address can have round ones.
+    if web.contains(['(', ')']) {
+        format!("[{text}](<{web}>)")
+    } else {
+        format!("[{text}]({web})")
+    }
+}
+
 /// Markdown outline: the root becomes a heading, descendants nested bullets.
 /// A list inside a label nests one level deeper.
 pub fn to_markdown(map: &MindMap) -> String {
@@ -481,6 +523,9 @@ pub fn to_markdown(map: &MindMap) -> String {
                 None => first,
             };
         }
+        if let Some(web) = n.web.as_deref().filter(|w| notes::can_open(w)) {
+            head = markdown_link(&head, web);
+        }
         let indent = if d == 0 {
             let _ = writeln!(out, "# {head}\n");
             String::new()
@@ -496,6 +541,13 @@ pub fn to_markdown(map: &MindMap) -> String {
             }
         }
         if d == 0 && !rest.is_empty() {
+            out.push('\n');
+        }
+        // The note is a quotation that belongs to the node.
+        for line in n.note.iter().flat_map(|t| t.trim_end().lines()) {
+            let _ = writeln!(out, "{}", format!("{indent}> {line}").trim_end());
+        }
+        if d == 0 && n.note.is_some() {
             out.push('\n');
         }
     });
@@ -529,6 +581,14 @@ pub fn to_opml(map: &MindMap) -> String {
         } else {
             ""
         };
+        let mut mark = mark.to_string();
+        // Names other outliners know.
+        for (name, value) in [("_note", &n.note), ("url", &n.web)] {
+            if let Some(v) = value {
+                let v = esc(v).replace('\n', "&#10;").replace('\t', "&#9;");
+                let _ = write!(mark, " {name}=\"{v}\"");
+            }
+        }
         if n.children.is_empty() {
             let _ = write!(out, "<outline text=\"{}\"{mark}/>", esc(&n.text));
         } else {
@@ -558,7 +618,37 @@ pub fn from_opml(xml: &str) -> Result<MindMap, String> {
             .replace("&gt;", ">")
             .replace("&quot;", "\"")
             .replace("&apos;", "'")
+            .replace("&#10;", "\n")
+            .replace("&#xA;", "\n")
+            .replace("&#xa;", "\n")
+            .replace("&#13;", "\r")
+            .replace("&#xD;", "\r")
+            .replace("&#xd;", "\r")
+            .replace("&#9;", "\t")
+            .replace("&#x9;", "\t")
             .replace("&amp;", "&")
+    }
+    /// The value of an attribute of a tag.
+    fn attribute(tag: &str, name: &str) -> Option<String> {
+        let start = format!("{name}=\"");
+        let (at, _) = tag
+            .match_indices(start.as_str())
+            .find(|(at, _)| tag[..*at].ends_with(|c: char| c.is_whitespace()))?;
+        tag[at + start.len()..].split('"').next().map(unesc)
+    }
+    /// Where a tag ends: an outline can have a `>` in its attributes.
+    fn tag_end(bytes: &[u8]) -> Option<usize> {
+        let quotes = bytes.starts_with(b"<outline");
+        let mut inside = None;
+        bytes.iter().position(|b| {
+            match inside {
+                Some(q) if q == *b => inside = None,
+                None if quotes && matches!(*b, b'"' | b'\'') => inside = Some(*b),
+                None => return *b == b'>',
+                _ => {}
+            }
+            false
+        })
     }
     let body_start = xml.find("<body>").ok_or("no <body> in OPML")? + 6;
     let body = &xml[body_start..];
@@ -568,10 +658,7 @@ pub fn from_opml(xml: &str) -> Result<MindMap, String> {
     let bytes = body.as_bytes();
     while let Some(off) = body[i..].find('<') {
         i += off;
-        let end = i + bytes[i..]
-            .iter()
-            .position(|b| *b == b'>')
-            .ok_or("unterminated tag")?;
+        let end = i + tag_end(&bytes[i..]).ok_or("unterminated tag")?;
         let tag = &body[i + 1..end];
         i = end + 1;
         if tag.starts_with("/outline") {
@@ -599,6 +686,10 @@ pub fn from_opml(xml: &str) -> Result<MindMap, String> {
                 }
                 (Some(m), None) => m.add_child(m.root, &text).ok_or("bad parent")?,
             };
+            if let Some(n) = map.as_mut().and_then(|m| m.nodes.get_mut(&id)) {
+                n.note = attribute(tag, "_note").and_then(|t| notes::note(&t));
+                n.web = attribute(tag, "url").filter(|u| !u.trim().is_empty());
+            }
             if !self_close {
                 stack.push(id);
             }
