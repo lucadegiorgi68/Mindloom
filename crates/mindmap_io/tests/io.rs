@@ -100,3 +100,271 @@ fn json_roundtrip_keeps_links() {
     m.add_link(a, 1).unwrap();
     assert_eq!(from_json(&to_json(&m)).unwrap().links.len(), 1);
 }
+
+#[test]
+fn second_central_idea_is_exported_everywhere() {
+    let mut m = sample();
+    let c = m.add_central_idea("Second centre");
+    m.add_child(c, "Leaf").unwrap();
+    let md = to_markdown(&m);
+    assert!(md.contains("# Second centre"));
+    assert!(md.contains("* Leaf"));
+    let opml = to_opml(&m);
+    assert!(opml.contains("Second centre") && opml.contains("Leaf"));
+    assert!(to_svg(&m).contains("Second centre"));
+    // JSON keeps it.
+    let back = from_json(&to_json(&m)).unwrap();
+    assert_eq!(back.roots(), m.roots());
+}
+
+#[test]
+fn opml_roundtrip_keeps_extra_central_ideas_and_plain_outlines_stay_branches() {
+    let mut m = sample();
+    let c = m.add_central_idea("Second & <centre>");
+    let k = m.add_child(c, "Leaf").unwrap();
+    m.add_child(k, "Deep").unwrap();
+    m.add_central_idea("Third");
+    let back = from_opml(&to_opml(&m)).unwrap();
+    assert_eq!(back.roots().len(), 3);
+    assert_eq!(to_markdown(&back), to_markdown(&m));
+    // Unmarked extra top level outlines (ordinary outliner files) still
+    // become branches of the first central idea.
+    let plain =
+        "<opml version=\"2.0\"><body><outline text=\"One\"/><outline text=\"Two\"/></body></opml>";
+    let m2 = from_opml(plain).unwrap();
+    assert_eq!(m2.roots().len(), 1);
+    assert_eq!(m2.nodes[&m2.root].children.len(), 1);
+}
+
+#[test]
+fn svg_embeds_pictures_and_json_prunes_unused_ones() {
+    let mut m = sample();
+    let used = m.add_asset("image/png", "AAAA", 100, 50).unwrap();
+    let unused = m.add_asset("image/png", "ZZZZ", 100, 50).unwrap();
+    m.add_image_child(1, used, Some(120.0)).unwrap();
+    m.add_free_image(used, 400.0, 0.0, Some(80.0)).unwrap();
+    let svg = to_svg(&m);
+    assert_eq!(
+        svg.matches("<image ").count(),
+        2,
+        "one per node picture and free picture"
+    );
+    assert!(svg.contains("href=\"data:image/png;base64,AAAA\""));
+    assert!(!svg.contains("ZZZZ"));
+    let back = from_json(&to_json(&m)).unwrap();
+    assert!(back.assets.contains_key(&used));
+    assert!(
+        !back.assets.contains_key(&unused),
+        "unused pictures are not saved"
+    );
+    assert_eq!(back.free_images.len(), 1);
+    assert!(m.assets.contains_key(&unused), "the open map is untouched");
+}
+
+#[test]
+fn markdown_names_picture_only_nodes() {
+    let mut m = sample();
+    let a = m.add_asset("image/png", "AAAA", 10, 10).unwrap();
+    m.add_image_child(1, a, None).unwrap();
+    assert!(to_markdown(&m).contains("* (image)"));
+}
+
+// ---------- Formulas ----------
+
+const DRAWING: &str = "<svg viewBox=\"0 -700 1500 900\"><g fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"0\"><path d=\"M1 2Z\"/></g></svg>";
+
+fn with_formulas() -> MindMap {
+    let mut m = MindMap::new("Chimica");
+    m.add_child(1, r"Acqua: \(\ce{2H2 + O2 -> 2H2O}\)").unwrap();
+    m.add_child(1, r"\(a < b\)").unwrap();
+    for f in m.missing_formulas() {
+        assert!(m.add_formula(&f, DRAWING));
+    }
+    m
+}
+
+#[test]
+fn svg_draws_formulas_in_the_colour_of_the_text() {
+    let mut m = with_formulas();
+    let svg = to_svg(&m);
+    assert_eq!(svg.matches("d=\"M1 2Z\"").count(), 2);
+    assert!(svg.contains("stroke=\"#333333\" stroke-width=\"0\""));
+    assert!(svg.contains(">Acqua: </text>"));
+    assert!(!svg.contains("currentColor") && !svg.contains("\\ce"));
+    m.dark_mode = true;
+    assert!(to_svg(&m).contains("stroke=\"#eceff4\" stroke-width=\"0\""));
+}
+
+#[test]
+fn markdown_writes_formulas_between_dollars() {
+    let mut m = with_formulas();
+    m.add_child(1, r"\(x\) costa 5$").unwrap();
+    m.add_child(1, "da 5$ a 10$").unwrap();
+    let md = to_markdown(&m);
+    assert!(md.contains(r"* Acqua: $\ce{2H2 + O2 -> 2H2O}$"), "{md}");
+    assert!(md.contains(r"* $x$ costa 5\$"), "{md}");
+    assert!(md.contains("* da 5$ a 10$"), "plain labels do not change");
+}
+
+#[test]
+fn opml_keeps_the_source_of_formulas() {
+    let back = from_opml(&to_opml(&with_formulas())).unwrap();
+    let texts: Vec<&str> = back.nodes.values().map(|n| n.text.as_str()).collect();
+    assert!(texts.contains(&r"Acqua: \(\ce{2H2 + O2 -> 2H2O}\)"));
+    assert!(texts.contains(&r"\(a < b\)"));
+    assert_eq!(back.missing_formulas().len(), 2);
+}
+
+#[test]
+fn files_keep_renderings_in_use_and_drop_the_others() {
+    let mut m = with_formulas();
+    let id = m.nodes[&1].children[1];
+    m.set_text(id, "niente");
+    let back = from_json(&to_json(&m)).unwrap();
+    assert_eq!(back.formulas.len(), 1);
+    assert!(back.missing_formulas().is_empty());
+}
+
+#[test]
+fn a_hostile_rendering_in_a_file_is_dropped() {
+    let json = to_json(&with_formulas());
+    let bad = json.replace("<path d=\\\"M1 2Z\\\"/>", "<script>alert(1)</script>");
+    assert_ne!(json, bad);
+    let m = from_json(&bad).unwrap();
+    assert!(m.formulas.is_empty());
+    assert_eq!(m.missing_formulas().len(), 2, "to be rendered again");
+    assert!(!to_svg(&m).contains("<script"));
+}
+
+// ---------- Formatting and background ----------
+
+fn lines(json: &str) -> Vec<mindmap_core::rich::Line> {
+    serde_json::from_str(json).unwrap()
+}
+
+fn formatted() -> (MindMap, u64) {
+    let mut m = MindMap::new("Root");
+    let id = m.add_child(1, "").unwrap();
+    m.set_rich_text(
+        id,
+        &lines(
+            r#"[{"parts":[{"text":"Un "},{"text":"testo ","bold":true},{"text":"vario","bold":true,"italic":true}]},
+                {"list":"Bullet","parts":[{"text":"via","strike":true},{"text":" questo"}]},
+                {"list":"Number","parts":[{"text":"primo"}]},
+                {"list":"Number","parts":[{"text":"secondo","underline":true}]},
+                {"parts":[{"text":"fine"}]}]"#,
+        ),
+    );
+    m.add_child(id, "Figlio").unwrap();
+    (m, id)
+}
+
+#[test]
+fn markdown_writes_marks_and_nests_lists() {
+    let md = to_markdown(&formatted().0);
+    let want = "# Root\n\n* Un **testo *vario***\n  * ~~via~~ questo\n  1. primo\n  2. <u>secondo</u>\n\n  fine\n  * Figlio\n";
+    assert_eq!(md, want);
+}
+
+#[test]
+fn markdown_of_a_label_that_starts_with_a_list_has_a_head() {
+    let mut m = MindMap::new("Root");
+    let id = m.add_child(1, "").unwrap();
+    let items = r#"[{"list":"Number","parts":[{"text":"uno"}]},{"list":"Number","parts":[{"text":"due"}]}]"#;
+    m.set_rich_text(id, &lines(items));
+    assert_eq!(to_markdown(&m), "# Root\n\n* uno\n  2. due\n");
+}
+
+#[test]
+fn svg_draws_marks_lists_and_backgrounds() {
+    let (mut m, id) = formatted();
+    m.nodes.get_mut(&id).unwrap().background = Some("#fff4bf".into());
+    m.dark_mode = true;
+    let svg = to_svg(&m);
+    assert!(svg.contains("fill=\"#fff4bf\""));
+    assert!(svg.contains("fill=\"#333333\" font-weight=\"700\" font-style=\"italic\">vario<"));
+    assert!(svg.contains("text-decoration=\"line-through\" xml:space=\"preserve\">via<"));
+    assert!(svg.contains(">•</text>") && svg.contains(">2.</text>"));
+    assert!(svg.contains("font-weight:700") && svg.contains("font-weight:400"));
+}
+
+#[test]
+fn files_keep_formatting_and_older_ones_still_open() {
+    let (mut m, id) = formatted();
+    m.nodes.get_mut(&id).unwrap().background = Some("#fff4bf".into());
+    let json = to_json(&m);
+    let back = from_json(&json).unwrap();
+    assert_eq!(back.nodes[&id].spans, m.nodes[&id].spans);
+    assert_eq!(back.nodes[&id].lists, m.nodes[&id].lists);
+    assert_eq!(back.nodes[&id].background.as_deref(), Some("#fff4bf"));
+
+    let mut old: serde_json::Value = serde_json::from_str(&json).unwrap();
+    for n in old["map"]["nodes"].as_object_mut().unwrap().values_mut() {
+        for key in ["underline", "strike", "spans", "lists", "background"] {
+            assert!(n.as_object_mut().unwrap().remove(key).is_some());
+        }
+    }
+    let back = from_json(&old.to_string()).unwrap();
+    assert_eq!(back.nodes[&id].text, m.nodes[&id].text);
+    assert!(back.nodes[&id].spans.is_empty() && back.nodes[&id].background.is_none());
+}
+
+#[test]
+fn fonts_sizes_and_alignment_are_saved_and_drawn() {
+    let mut m = MindMap::new("Root");
+    let id = m.add_child(1, "").unwrap();
+    let text = r#"[{"parts":[{"text":"Un "},{"text":"titolo","font":"Lora","size":36}]},
+                   {"align":"Right","parts":[{"text":"sotto"}]}]"#;
+    m.set_rich_text(id, &lines(text));
+    let svg = to_svg(&m);
+    assert!(svg.contains("font-family=\"&apos;Lora&apos;") || svg.contains("font-family=\"'Lora'"));
+    assert!(svg.contains("font-size=\"36\"") && svg.contains("font-size=\"20\""));
+    assert!(svg.contains("@font-face{font-family:'Lora'"), "embedded");
+    assert!(!svg.contains("@font-face{font-family:'Pacifico'"));
+    assert_eq!(to_markdown(&m), "# Root\n\n* Un titolo sotto\n");
+
+    let json = to_json(&m);
+    let back = from_json(&json).unwrap();
+    assert_eq!(back.nodes[&id].spans, m.nodes[&id].spans);
+    assert_eq!(back.nodes[&id].aligns, m.nodes[&id].aligns);
+    assert_eq!(to_svg(&back), svg);
+
+    // Files written before there was an alignment.
+    let mut old: serde_json::Value = serde_json::from_str(&json).unwrap();
+    for n in old["map"]["nodes"].as_object_mut().unwrap().values_mut() {
+        assert!(n.as_object_mut().unwrap().remove("aligns").is_some());
+    }
+    let back = from_json(&old.to_string()).unwrap();
+    assert!(back.nodes[&id].aligns.is_empty());
+}
+
+#[test]
+fn the_background_of_an_aligned_caption_stays_in_its_node() {
+    let mut m = MindMap::new("Root");
+    let id = m.add_child(1, "").unwrap();
+    let asset = m.add_asset("image/png", "AAAA", 400, 100).unwrap();
+    let n = m.nodes.get_mut(&id).unwrap();
+    n.image = Some(mindmap_core::NodeImage {
+        asset,
+        width: 400.0,
+    });
+    n.background = Some("#fff4bf".into());
+    m.set_rich_text(
+        id,
+        &lines(r#"[{"align":"Left","parts":[{"text":"nota"}]}]"#),
+    );
+    let scene = mindmap_core::build_scene(&m);
+    let n = scene.nodes.iter().find(|n| n.id == id).unwrap();
+    let (b, image) = (
+        n.background.as_ref().unwrap().rect,
+        n.image.as_ref().unwrap().rect,
+    );
+    assert!(b.left() >= n.rect.left() && b.right() <= n.rect.right());
+    let mindmap_core::content::Run::Text { x, .. } = &n.runs[0] else {
+        panic!("a text");
+    };
+    assert!(
+        (x - image.left()).abs() < 1.0,
+        "it starts where the picture does"
+    );
+}

@@ -1,7 +1,8 @@
 //! A Scene is everything the renderer needs, already laid out and shaped.
 //! The frontend (or the SVG exporter) only draws it.
+use crate::content::Run;
 use crate::geom::{Pt, Rect};
-use crate::layout::layout;
+use crate::layout::{image_pad, label_rect, layout, place_runs, text_baseline};
 use crate::links::link_geometry;
 use crate::model::{BranchStyle, LinkArrow, LinkStyle, MindMap, NodeId, Shape, Side, LINK_GREY};
 use crate::organic;
@@ -20,6 +21,10 @@ pub struct SceneNode {
     pub font: String,
     pub bold: bool,
     pub italic: bool,
+    #[serde(default)]
+    pub underline: bool,
+    #[serde(default)]
+    pub strike: bool,
     pub collapsed: bool,
     pub has_children: bool,
     /// Smooth SVG path of the marker frame, relative to the node centre.
@@ -28,6 +33,79 @@ pub struct SceneNode {
     pub text_baseline: f32,
     /// SVG path data relative to the node centre (Cloud and Bubble shapes).
     pub shape_path: Option<String>,
+    /// True for every central idea (a node with no parent).
+    pub central: bool,
+    /// Which side of its central idea the node hangs on.
+    pub side: Side,
+    /// The picture this node shows, with the rectangle it fills (absolute).
+    #[serde(default)]
+    pub image: Option<SceneImage>,
+    /// Colour behind the text, with the area it fills (absolute).
+    #[serde(default)]
+    pub background: Option<SceneBackground>,
+    /// Text and formulas one by one, already placed. Only for a label with
+    /// formulas, mixed styles, lists or aligned lines: when not empty, it is
+    /// drawn instead of `text`.
+    #[serde(default)]
+    pub runs: Vec<Run>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SceneBackground {
+    pub rect: Rect,
+    pub color: String,
+    /// Colour of the text on it, whatever the mode of the map.
+    pub text_color: String,
+}
+
+/// Text colours for a light and for a dark ground.
+pub const INK_DARK: &str = "#333333";
+pub const INK_LIGHT: &str = "#eceff4";
+
+/// The text colour that reads better on a `#rrggbb` ground.
+fn ink_on(ground: &str) -> &'static str {
+    let luminance = |hex: &str| -> f32 {
+        let channel = |i: usize| {
+            let byte = hex
+                .get(i..i + 2)
+                .and_then(|h| u8::from_str_radix(h, 16).ok());
+            let c = byte.unwrap_or(255) as f32 / 255.0;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)
+    };
+    let contrast = |ink: &str| {
+        let (a, b) = (luminance(ground), luminance(ink));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    };
+    if contrast(INK_DARK) >= contrast(INK_LIGHT) {
+        INK_DARK
+    } else {
+        INK_LIGHT
+    }
+}
+
+/// A picture ready to draw. The bytes are fetched separately by asset id, so
+/// they do not travel with every scene.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SceneImage {
+    pub asset: u64,
+    /// Fingerprint of the picture, for caching.
+    pub key: u64,
+    pub rect: Rect,
+}
+
+/// A picture placed on the canvas on its own.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SceneFreeImage {
+    pub id: u64,
+    pub asset: u64,
+    pub key: u64,
+    pub rect: Rect,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -69,6 +147,9 @@ pub struct Scene {
     pub nodes: Vec<SceneNode>,
     pub branches: Vec<SceneBranch>,
     pub links: Vec<SceneLink>,
+    /// Free pictures, drawn behind the nodes.
+    #[serde(default)]
+    pub images: Vec<SceneFreeImage>,
     pub bounds: Rect,
     pub dark_mode: bool,
 }
@@ -98,6 +179,21 @@ pub fn build_scene(map: &MindMap) -> Scene {
         let r = rects[&id];
         let color = map.color_of(id);
         let seed = id.wrapping_mul(0x2545_F491_4F6C_DD1D);
+        let framed_node = n.shape != Shape::None;
+        let image = map.node_image_size(id).map(|(iw, ih)| {
+            let pad = image_pad(framed_node);
+            let asset = n.image.as_ref().map_or(0, |i| i.asset);
+            SceneImage {
+                asset,
+                key: map.assets.get(&asset).map_or(0, |a| a.key),
+                rect: Rect {
+                    cx: r.cx,
+                    cy: r.top() + pad + ih / 2.0,
+                    w: iw,
+                    h: ih,
+                },
+            }
+        });
         nodes.push(SceneNode {
             id,
             text: n.text.clone(),
@@ -109,6 +205,8 @@ pub fn build_scene(map: &MindMap) -> Scene {
             font: crate::fonts::resolve(&n.font).name.to_string(),
             bold: n.bold,
             italic: n.italic,
+            underline: n.underline,
+            strike: n.strike,
             collapsed: n.collapsed,
             has_children: !n.children.is_empty(),
             frame: if n.shape == Shape::Marker {
@@ -116,17 +214,23 @@ pub fn build_scene(map: &MindMap) -> Scene {
             } else {
                 String::new()
             },
-            text_baseline: if n.shape == Shape::None {
-                r.bottom() - 12.0
-            } else {
-                let extra = (n.text.lines().count().max(1) as f32 - 1.0) * n.font_size * 1.25 / 2.0;
-                r.cy + n.font_size * 0.35 + extra
-            },
+            text_baseline: text_baseline(map, n, &r),
             shape_path: match n.shape {
                 Shape::Cloud => Some(organic::cloud_path(r.w, r.h, seed)),
                 Shape::Bubble => Some(organic::bubble_path(r.w, r.h)),
                 _ => None,
             },
+            central: n.parent.is_none(),
+            side: n.side,
+            image,
+            background: n.background.as_ref().and_then(|c| {
+                Some(SceneBackground {
+                    rect: label_rect(map, n, &r)?,
+                    color: c.clone(),
+                    text_color: ink_on(c).to_string(),
+                })
+            }),
+            runs: place_runs(map, n, &r),
         });
         if n.collapsed {
             return;
@@ -138,7 +242,7 @@ pub fn build_scene(map: &MindMap) -> Scene {
             let depth = map.depth(*c);
             // The branch leaves the parent's tip. Unframed labels sit on an
             // underline that continues the branch; framed ones stop at the frame.
-            let parent_framed = n.shape != Shape::None;
+            let parent_framed = n.shape != Shape::None || map.node_image_size(id).is_some();
             let a = if n.parent.is_none() || parent_framed {
                 Pt::new(
                     if dir > 0.0 { r.right() } else { r.left() } - dir * 4.0,
@@ -150,7 +254,8 @@ pub fn build_scene(map: &MindMap) -> Scene {
                     r.bottom() - 2.0,
                 )
             };
-            let framed = cn.shape != Shape::None;
+            // A picture node is joined at the side, like a framed one.
+            let framed = cn.shape != Shape::None || map.node_image_size(*c).is_some();
             let near_x = if dir > 0.0 { cr.left() } else { cr.right() };
             let (b, tail) = if framed {
                 (Pt::new(near_x + dir * 2.0, cr.cy), 0.0)
@@ -183,9 +288,27 @@ pub fn build_scene(map: &MindMap) -> Scene {
             walk(map, *c, rects, nodes, branches);
         }
     }
-    walk(map, map.root, &rects, &mut nodes, &mut branches);
+    for root in map.roots() {
+        walk(map, root, &rects, &mut nodes, &mut branches);
+    }
 
     let links = build_links(map, &rects);
+    let images: Vec<SceneFreeImage> = map
+        .free_images
+        .iter()
+        .filter(|f| map.assets.contains_key(&f.asset))
+        .map(|f| SceneFreeImage {
+            id: f.id,
+            asset: f.asset,
+            key: map.assets[&f.asset].key,
+            rect: Rect {
+                cx: f.x,
+                cy: f.y,
+                w: f.width,
+                h: map.image_height(f.asset, f.width),
+            },
+        })
+        .collect();
 
     let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
     let link_pts = links.iter().flat_map(|l| {
@@ -207,6 +330,12 @@ pub fn build_scene(map: &MindMap) -> Scene {
         x1 = x1.max(n.rect.right());
         y1 = y1.max(n.rect.bottom());
     }
+    for f in &images {
+        x0 = x0.min(f.rect.left());
+        y0 = y0.min(f.rect.top());
+        x1 = x1.max(f.rect.right());
+        y1 = y1.max(f.rect.bottom());
+    }
     let bounds = Rect {
         cx: (x0 + x1) / 2.0,
         cy: (y0 + y1) / 2.0,
@@ -217,6 +346,7 @@ pub fn build_scene(map: &MindMap) -> Scene {
         nodes,
         branches,
         links,
+        images,
         bounds,
         dark_mode: map.dark_mode,
     }

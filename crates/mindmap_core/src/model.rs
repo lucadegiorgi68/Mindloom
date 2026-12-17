@@ -1,5 +1,9 @@
+use crate::content;
+use crate::formula::FormulaRender;
+use crate::rich::{Align, ListKind, Span};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 pub type NodeId = u64;
 
@@ -60,6 +64,66 @@ pub struct Link {
 
 pub const LINK_GREY: &str = "#8a93a3";
 
+/// Image formats the map accepts.
+pub const IMAGE_MIMES: [&str; 5] = [
+    "image/png",
+    "image/jpeg",
+    "image/gif",
+    "image/webp",
+    "image/svg+xml",
+];
+/// Smallest and largest width an image can be given on the canvas.
+pub const IMAGE_MIN_WIDTH: f32 = 24.0;
+pub const IMAGE_MAX_WIDTH: f32 = 2400.0;
+/// Width a freshly added image starts with, at most.
+pub const IMAGE_DEFAULT_WIDTH: f32 = 240.0;
+/// Space around the picture inside an image node (framed or not).
+pub const IMAGE_PAD_FRAMED: f32 = 12.0;
+pub const IMAGE_PAD_PLAIN: f32 = 4.0;
+
+/// A picture stored once in the map and shared by whatever shows it.
+/// The bytes are base64 text, behind an `Arc` so undo snapshots stay cheap.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ImageAsset {
+    pub mime: String,
+    pub data: Arc<str>,
+    /// Natural size in pixels, used for the aspect ratio.
+    pub w: u32,
+    pub h: u32,
+    /// Fingerprint of the bytes. Ids can be handed out again after an undo,
+    /// so the frontend caches pictures by this, never by id alone.
+    #[serde(default)]
+    pub key: u64,
+}
+
+/// Fingerprint of picture data (FNV 1a, kept under 2^52 so JSON numbers hold it).
+pub fn image_key(mime: &str, data: &str) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in mime.bytes().chain(std::iter::once(0)).chain(data.bytes()) {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h & ((1 << 52) - 1)
+}
+
+/// A picture that is the content of a node. Height follows from the width.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NodeImage {
+    pub asset: u64,
+    pub width: f32,
+}
+
+/// A picture that lives on the canvas on its own, outside the tree of branches.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FreeImage {
+    pub id: u64,
+    pub asset: u64,
+    /// Centre on the canvas.
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Node {
     pub id: NodeId,
@@ -77,10 +141,34 @@ pub struct Node {
     pub collapsed: bool,
     pub bold: bool,
     pub italic: bool,
+    /// Older files lack these two.
+    #[serde(default)]
+    pub underline: bool,
+    #[serde(default)]
+    pub strike: bool,
+    /// Styles of parts of the text: marks on top of the four above that hold
+    /// for all of it, and fonts and sizes in place of those below. Older files
+    /// lack them.
+    #[serde(default)]
+    pub spans: Vec<Span>,
+    /// How each line of the text starts; missing ones are plain. Older files
+    /// lack them.
+    #[serde(default)]
+    pub lists: Vec<ListKind>,
+    /// Alignment of each line of the text; missing ones are centred. Older
+    /// files lack them.
+    #[serde(default)]
+    pub aligns: Vec<Align>,
+    /// Hex colour behind the text. None, as in older files, leaves it bare.
+    #[serde(default)]
+    pub background: Option<String>,
     pub font_size: f32,
     /// Font name from the catalogue in `fonts`. Older files lack it.
     #[serde(default = "default_font")]
     pub font: String,
+    /// Picture shown by this node, above its text. Older files lack it.
+    #[serde(default)]
+    pub image: Option<NodeImage>,
 }
 
 fn default_font() -> String {
@@ -103,8 +191,15 @@ impl Node {
             collapsed: false,
             bold: false,
             italic: false,
+            underline: false,
+            strike: false,
+            spans: vec![],
+            lists: vec![],
+            aligns: vec![],
+            background: None,
             font_size: 20.0,
             font: default_font(),
+            image: None,
         }
     }
 }
@@ -119,11 +214,33 @@ pub struct MindMap {
     /// Relations between nodes. Older files lack this.
     #[serde(default)]
     pub links: Vec<Link>,
+    /// Further central ideas, each the root of its own tree. `root` stays the
+    /// first one (it names the map and cannot be deleted). Older files lack this.
+    #[serde(default)]
+    pub extra_roots: Vec<NodeId>,
+    /// Pictures used by nodes and free images, by id. Older files lack this.
+    #[serde(default)]
+    pub assets: BTreeMap<u64, ImageAsset>,
+    /// Pictures placed on the canvas on their own. Older files lack this.
+    #[serde(default)]
+    pub free_images: Vec<FreeImage>,
+    /// Renderings of the formulas in the labels, by `Formula::key`. Only a
+    /// cache: what is missing is rendered again. Older files lack this.
+    #[serde(default)]
+    pub formulas: BTreeMap<String, FormulaRender>,
+}
+
+pub fn clamp_image_width(w: f32) -> f32 {
+    w.clamp(IMAGE_MIN_WIDTH, IMAGE_MAX_WIDTH)
 }
 
 pub const PALETTE: [&str; 8] = [
     "#ff6b6b", "#ffa500", "#f5c400", "#7bd44a", "#19c3c3", "#2f9bff", "#9b6bff", "#ee6fd0",
 ];
+
+/// Frame colours handed out to second, third... central ideas, so each one
+/// reads as its own centre next to the first (which is "#00b4f0").
+pub const CENTRAL_COLORS: [&str; 5] = ["#8e5cf7", "#1fa971", "#ff7a1a", "#e5389b", "#4a6cf7"];
 
 impl MindMap {
     pub fn new(title: &str) -> Self {
@@ -140,11 +257,41 @@ impl MindMap {
             dark_mode: false,
             auto_layout: true,
             links: vec![],
+            extra_roots: vec![],
+            assets: BTreeMap::new(),
+            free_images: vec![],
+            formulas: BTreeMap::new(),
         }
     }
 
     pub fn get(&self, id: NodeId) -> Option<&Node> {
         self.nodes.get(&id)
+    }
+
+    /// Every central idea, the first one leading.
+    pub fn roots(&self) -> Vec<NodeId> {
+        std::iter::once(self.root)
+            .chain(self.extra_roots.iter().copied())
+            .collect()
+    }
+
+    /// True for any central idea, the first or a later one.
+    pub fn is_central(&self, id: NodeId) -> bool {
+        self.nodes.get(&id).is_some_and(|n| n.parent.is_none())
+    }
+
+    /// Adds another central idea: a parentless node that starts its own tree,
+    /// framed like the first one but in its own colour.
+    pub fn add_central_idea(&mut self, text: &str) -> NodeId {
+        let id = self.next_id;
+        self.next_id += 1;
+        let mut n = Node::new(id, text, None, Side::Right);
+        n.shape = Shape::Marker;
+        n.font_size = 30.0;
+        n.color = Some(CENTRAL_COLORS[self.extra_roots.len() % CENTRAL_COLORS.len()].to_string());
+        self.nodes.insert(id, n);
+        self.extra_roots.push(id);
+        id
     }
 
     pub fn depth(&self, mut id: NodeId) -> usize {
@@ -219,24 +366,44 @@ impl MindMap {
         Some(new)
     }
 
+    /// Gives a node a plain text. Styles of single words, lists and alignment
+    /// belonged to the old text, so they go with it.
     pub fn set_text(&mut self, id: NodeId, text: &str) -> bool {
         self.nodes
             .get_mut(&id)
-            .map(|n| n.text = text.to_string())
+            .map(|n| {
+                if n.text != text {
+                    n.text = text.to_string();
+                    n.spans.clear();
+                    n.lists.clear();
+                    n.aligns.clear();
+                }
+            })
             .is_some()
     }
 
-    /// Deletes a node and its whole subtree. The root cannot be deleted.
+    /// Gives a node a formatted text.
+    pub fn set_rich_text(&mut self, id: NodeId, lines: &[crate::rich::Line]) -> bool {
+        self.nodes
+            .get_mut(&id)
+            .map(|n| crate::rich::set_lines(n, lines))
+            .is_some()
+    }
+
+    /// Deletes a node and its whole subtree. The first central idea cannot be
+    /// deleted; any later one can, together with its tree.
     pub fn delete(&mut self, id: NodeId) -> bool {
         if id == self.root || !self.nodes.contains_key(&id) {
             return false;
         }
-        if let Some(p) = self.nodes[&id].parent {
-            self.nodes
+        match self.nodes[&id].parent {
+            Some(p) => self
+                .nodes
                 .get_mut(&p)
                 .unwrap()
                 .children
-                .retain(|c| *c != id);
+                .retain(|c| *c != id),
+            None => self.extra_roots.retain(|r| *r != id),
         }
         let mut stack = vec![id];
         while let Some(n) = stack.pop() {
@@ -262,9 +429,9 @@ impl MindMap {
         false
     }
 
-    /// Moves `id` under `new_parent`. Refuses cycles and moving the root.
+    /// Moves `id` under `new_parent`. Refuses cycles and moving any central idea.
     pub fn reparent(&mut self, id: NodeId, new_parent: NodeId) -> bool {
-        if id == self.root
+        if !self.nodes.get(&id).is_some_and(|n| n.parent.is_some())
             || !self.nodes.contains_key(&new_parent)
             || self.is_descendant(new_parent, id)
         {
@@ -277,7 +444,7 @@ impl MindMap {
             .children
             .retain(|c| *c != id);
         self.nodes.get_mut(&new_parent).unwrap().children.push(id);
-        let new_side = if new_parent == self.root {
+        let new_side = if self.is_central(new_parent) {
             let right = self.nodes[&new_parent]
                 .children
                 .iter()
@@ -301,7 +468,7 @@ impl MindMap {
         // branch it simply inherits; directly under the central idea it
         // becomes a main branch with the next free palette colour.
         self.clear_colors(id);
-        if new_parent == self.root {
+        if self.is_central(new_parent) {
             let slot = self.nodes[&new_parent].children.len() - 1;
             self.nodes.get_mut(&id).unwrap().color =
                 Some(PALETTE[slot % PALETTE.len()].to_string());
@@ -396,7 +563,235 @@ impl MindMap {
         self.links.len() != before
     }
 
-    /// Plain text outline, depth first, used by export and tests.
+    // ---------- Images ----------
+
+    /// Stores a picture and returns its asset id. An identical picture that is
+    /// already stored is reused. Refuses unknown formats, empty data and
+    /// zero sizes.
+    pub fn add_asset(&mut self, mime: &str, data: &str, w: u32, h: u32) -> Option<u64> {
+        if !IMAGE_MIMES.contains(&mime) || data.is_empty() || w == 0 || h == 0 {
+            return None;
+        }
+        if let Some((id, _)) = self
+            .assets
+            .iter()
+            .find(|(_, a)| a.mime == mime && &*a.data == data)
+        {
+            return Some(*id);
+        }
+        let id = self.assets.keys().max().copied().unwrap_or(0) + 1;
+        self.assets.insert(
+            id,
+            ImageAsset {
+                mime: mime.to_string(),
+                data: Arc::from(data),
+                w,
+                h,
+                key: image_key(mime, data),
+            },
+        );
+        Some(id)
+    }
+
+    /// Width to start a new picture with: its natural width, kept in range.
+    pub fn default_image_width(&self, asset: u64) -> f32 {
+        let natural = self
+            .assets
+            .get(&asset)
+            .map_or(IMAGE_DEFAULT_WIDTH, |a| a.w as f32);
+        natural.clamp(IMAGE_MIN_WIDTH, IMAGE_DEFAULT_WIDTH)
+    }
+
+    /// Height of a picture shown `width` wide, keeping its aspect ratio.
+    pub fn image_height(&self, asset: u64, width: f32) -> f32 {
+        match self.assets.get(&asset) {
+            Some(a) => width * a.h as f32 / a.w as f32,
+            None => width,
+        }
+    }
+
+    /// Size of the picture a node shows, if it has one that can be drawn.
+    pub fn node_image_size(&self, id: NodeId) -> Option<(f32, f32)> {
+        let img = self.nodes.get(&id)?.image.as_ref()?;
+        self.assets.get(&img.asset)?;
+        Some((img.width, self.image_height(img.asset, img.width)))
+    }
+
+    /// Gives an existing node a picture, replacing any it had.
+    pub fn set_node_image(&mut self, id: NodeId, asset: u64, width: Option<f32>) -> bool {
+        if !self.nodes.contains_key(&id) || !self.assets.contains_key(&asset) {
+            return false;
+        }
+        let width = clamp_image_width(width.unwrap_or_else(|| self.default_image_width(asset)));
+        self.nodes.get_mut(&id).unwrap().image = Some(NodeImage { asset, width });
+        true
+    }
+
+    /// Adds a child node whose content is a picture. It starts with no text.
+    pub fn add_image_child(
+        &mut self,
+        parent: NodeId,
+        asset: u64,
+        width: Option<f32>,
+    ) -> Option<NodeId> {
+        if !self.assets.contains_key(&asset) {
+            return None;
+        }
+        let id = self.add_child(parent, "")?;
+        self.set_node_image(id, asset, width);
+        Some(id)
+    }
+
+    pub fn remove_node_image(&mut self, id: NodeId) -> bool {
+        match self.nodes.get_mut(&id) {
+            Some(n) if n.image.is_some() => {
+                n.image = None;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Places a picture on the canvas on its own, centred on (x, y).
+    pub fn add_free_image(
+        &mut self,
+        asset: u64,
+        x: f32,
+        y: f32,
+        width: Option<f32>,
+    ) -> Option<u64> {
+        if !self.assets.contains_key(&asset) || !x.is_finite() || !y.is_finite() {
+            return None;
+        }
+        let width = clamp_image_width(width.unwrap_or_else(|| self.default_image_width(asset)));
+        let id = self.free_images.iter().map(|f| f.id).max().unwrap_or(0) + 1;
+        self.free_images.push(FreeImage {
+            id,
+            asset,
+            x,
+            y,
+            width,
+        });
+        Some(id)
+    }
+
+    pub fn move_free_image(&mut self, id: u64, dx: f32, dy: f32) -> bool {
+        match self.free_images.iter_mut().find(|f| f.id == id) {
+            Some(f) if dx.is_finite() && dy.is_finite() => {
+                f.x += dx;
+                f.y += dy;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn delete_free_image(&mut self, id: u64) -> bool {
+        let before = self.free_images.len();
+        self.free_images.retain(|f| f.id != id);
+        self.free_images.len() != before
+    }
+
+    /// Resizes a node picture, keeping its aspect ratio. Returns false if the
+    /// node has no picture or the width is not a number.
+    pub fn set_node_image_width(&mut self, id: NodeId, width: f32) -> bool {
+        match self.nodes.get_mut(&id).and_then(|n| n.image.as_mut()) {
+            Some(img) if width.is_finite() => {
+                img.width = clamp_image_width(width);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Resizes a free picture. `centre` optionally moves it in the same step.
+    pub fn set_free_image_width(
+        &mut self,
+        id: u64,
+        width: f32,
+        centre: Option<(f32, f32)>,
+    ) -> bool {
+        match self.free_images.iter_mut().find(|f| f.id == id) {
+            Some(f) if width.is_finite() => {
+                f.width = clamp_image_width(width);
+                if let Some((x, y)) = centre.filter(|(x, y)| x.is_finite() && y.is_finite()) {
+                    f.x = x;
+                    f.y = y;
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Fills in the fingerprint of pictures loaded from a file that lacks it.
+    pub fn ensure_asset_keys(&mut self) {
+        for a in self.assets.values_mut() {
+            if a.key == 0 {
+                a.key = image_key(&a.mime, &a.data);
+            }
+        }
+    }
+
+    /// Drops pictures nothing shows any more. Done when saving, never while
+    /// editing, so undo can always bring a deleted picture back.
+    pub fn prune_assets(&mut self) {
+        let used: std::collections::BTreeSet<u64> = self
+            .nodes
+            .values()
+            .filter_map(|n| n.image.as_ref().map(|i| i.asset))
+            .chain(self.free_images.iter().map(|f| f.asset))
+            .collect();
+        self.assets.retain(|id, _| used.contains(id));
+    }
+
+    // ---------- Formulas ----------
+
+    /// Keeps a rendering, given as SVG, for a formula. Refuses anything that
+    /// is not a plain drawing.
+    pub fn add_formula(&mut self, formula: &content::Formula, svg: &str) -> bool {
+        match FormulaRender::from_svg(svg) {
+            Some(r) => {
+                self.formulas.insert(formula.key(), r);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Formulas in the labels that have no rendering yet, each one once.
+    pub fn missing_formulas(&self) -> Vec<content::Formula> {
+        let mut out: Vec<content::Formula> = vec![];
+        for f in self.nodes.values().flat_map(|n| content::formulas(&n.text)) {
+            if !self.formulas.contains_key(&f.key()) && !out.contains(&f) {
+                out.push(f);
+            }
+        }
+        out
+    }
+
+    /// Drops renderings no label uses. Done when saving, like `prune_assets`.
+    pub fn prune_formulas(&mut self) {
+        let used: std::collections::BTreeSet<String> = self
+            .nodes
+            .values()
+            .flat_map(|n| content::formulas(&n.text))
+            .map(|f| f.key())
+            .collect();
+        self.formulas.retain(|key, _| used.contains(key));
+    }
+
+    /// Checks the renderings read from a file and drops the ones that are not
+    /// plain drawings. They are then rendered again from their source.
+    pub fn check_formulas(&mut self) {
+        self.formulas = std::mem::take(&mut self.formulas)
+            .into_iter()
+            .filter_map(|(key, r)| Some((key, r.checked()?)))
+            .collect();
+    }
+
+    /// Plain text outline, depth first, used by export and tests. Each central
+    /// idea starts a new tree at depth 0.
     pub fn visit_depth_first(&self, mut f: impl FnMut(&Node, usize)) {
         fn go(m: &MindMap, id: NodeId, d: usize, f: &mut dyn FnMut(&Node, usize)) {
             let n = &m.nodes[&id];
@@ -405,6 +800,8 @@ impl MindMap {
                 go(m, *c, d + 1, f);
             }
         }
-        go(self, self.root, 0, &mut f);
+        for r in self.roots() {
+            go(self, r, 0, &mut f);
+        }
     }
 }

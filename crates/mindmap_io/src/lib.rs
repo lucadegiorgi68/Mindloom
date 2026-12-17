@@ -1,7 +1,14 @@
 //! Import and export for Mindloom maps.
+pub mod files;
 mod fontdata;
-use mindmap_core::{build_scene, scene::Scene, BranchStyle, LinkStyle, MindMap, Shape};
+use mindmap_core::content::{self, Piece, Run, Segment};
+use mindmap_core::rich::{self, ListKind, Marks};
+use mindmap_core::{
+    build_scene, scene::Scene, BranchStyle, FormulaRender, ImageAsset, LinkStyle, MindMap, Node,
+    Shape,
+};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fmt::Write;
 
 pub const FILE_VERSION: u32 = 1;
@@ -14,10 +21,15 @@ struct FileEnvelope {
 }
 
 pub fn to_json(map: &MindMap) -> String {
+    // Pictures nothing shows any more are left out of the file. Cloning is
+    // cheap: the picture bytes are shared, not copied.
+    let mut map = map.clone();
+    map.prune_assets();
+    map.prune_formulas();
     serde_json::to_string_pretty(&FileEnvelope {
         format: "mindloom".into(),
         version: FILE_VERSION,
-        map: map.clone(),
+        map,
     })
     .expect("map serialises")
 }
@@ -33,7 +45,10 @@ pub fn from_json(s: &str) -> Result<MindMap, String> {
             env.version
         ));
     }
-    Ok(env.map)
+    let mut map = env.map;
+    map.ensure_asset_keys();
+    map.check_formulas();
+    Ok(map)
 }
 
 fn esc(s: &str) -> String {
@@ -62,10 +77,31 @@ fn path_d(pts: &[mindmap_core::Pt], ox: f32, oy: f32, close: bool) -> String {
 
 /// Self contained SVG of the whole map.
 pub fn to_svg(map: &MindMap) -> String {
-    scene_to_svg(&build_scene(map))
+    scene_to_svg_with(&build_scene(map), &map.assets, &map.formulas)
 }
 
+/// Like `scene_to_svg_with`, for a scene whose pictures and formulas are not at
+/// hand: they are left out.
 pub fn scene_to_svg(scene: &Scene) -> String {
+    scene_to_svg_with(scene, &BTreeMap::new(), &BTreeMap::new())
+}
+
+/// One embedded picture, as an SVG element. Empty if the asset is unknown.
+fn image_tag(assets: &BTreeMap<u64, ImageAsset>, asset: u64, r: &mindmap_core::Rect) -> String {
+    match assets.get(&asset) {
+        Some(a) => format!(
+            "<image href=\"data:{};base64,{}\" x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" preserveAspectRatio=\"none\"/>",
+            a.mime, a.data, r.left(), r.top(), r.w, r.h
+        ),
+        None => String::new(),
+    }
+}
+
+pub fn scene_to_svg_with(
+    scene: &Scene,
+    assets: &BTreeMap<u64, ImageAsset>,
+    formulas: &BTreeMap<String, FormulaRender>,
+) -> String {
     let pad = 60.0;
     let b = scene.bounds;
     let (bg, fg) = if scene.dark_mode {
@@ -104,6 +140,9 @@ pub fn scene_to_svg(scene: &Scene) -> String {
                 );
             }
         }
+    }
+    for f in &scene.images {
+        s.push_str(&image_tag(assets, f.asset, &f.rect));
     }
     for l in &scene.links {
         let dash = if l.style == LinkStyle::Dashed {
@@ -162,17 +201,84 @@ pub fn scene_to_svg(scene: &Scene) -> String {
             }
             Shape::None => {}
         }
-        let lines: Vec<&str> = n.text.lines().collect();
-        for (i, line) in lines.iter().enumerate() {
-            let y = n.text_baseline - (lines.len() - 1 - i) as f32 * n.font_size * 1.25;
+        if let Some(img) = &n.image {
+            s.push_str(&image_tag(assets, img.asset, &img.rect));
+        }
+        let mut fg = fg;
+        if let Some(b) = &n.background {
+            fg = &b.text_color;
             let _ = write!(
                 s,
-                "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" font-family=\"{}\" font-size=\"{:.0}\" fill=\"{}\" font-weight=\"{}\" font-style=\"{}\">{}</text>",
-                r.cx, y, esc(&n.font_stack), n.font_size, fg,
-                if n.bold { "700" } else { "400" },
-                if n.italic { "italic" } else { "normal" },
+                "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" rx=\"6\" fill=\"{}\"/>",
+                b.rect.left(), b.rect.top(), b.rect.w, b.rect.h, esc(&b.color)
+            );
+        }
+        let mut label = |x: f32,
+                         y: f32,
+                         anchor: &str,
+                         line: &str,
+                         m: Marks,
+                         font: &str,
+                         size: f32| {
+            let strokes = match (m.underline, m.strike) {
+                (false, false) => "",
+                // Blanks at the ends are drawn too, so the stroke has no gaps.
+                (true, false) => " text-decoration=\"underline\" xml:space=\"preserve\"",
+                (false, true) => " text-decoration=\"line-through\" xml:space=\"preserve\"",
+                (true, true) => {
+                    " text-decoration=\"underline line-through\" xml:space=\"preserve\""
+                }
+            };
+            let _ = write!(
+                s,
+                "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"{}\" font-family=\"{}\" font-size=\"{}\" fill=\"{}\" font-weight=\"{}\" font-style=\"{}\"{}>{}</text>",
+                x, y, anchor, esc(mindmap_core::fonts::resolve(font).stack), size, fg,
+                if m.bold { "700" } else { "400" },
+                if m.italic { "italic" } else { "normal" },
+                strokes,
                 esc(line)
             );
+        };
+        if n.runs.is_empty() {
+            let lines: Vec<&str> = n.text.lines().collect();
+            let marks = Marks {
+                bold: n.bold,
+                italic: n.italic,
+                underline: n.underline,
+                strike: n.strike,
+            };
+            for (i, line) in lines.iter().enumerate() {
+                let y = n.text_baseline - (lines.len() - 1 - i) as f32 * n.font_size * 1.25;
+                label(r.cx, y, "middle", line, marks, &n.font, n.font_size);
+            }
+            continue;
+        }
+        for run in &n.runs {
+            if let Run::Text {
+                x,
+                y,
+                text,
+                marks,
+                font,
+                size,
+            } = run
+            {
+                label(*x, *y, "start", text, *marks, font, *size);
+            }
+        }
+        for run in &n.runs {
+            let Run::Formula { x, y, scale, key } = run else {
+                continue;
+            };
+            if let Some(f) = formulas.get(key) {
+                // The colour is written out: not every viewer follows
+                // `currentColor`.
+                let _ = write!(
+                    s,
+                    "<g transform=\"translate({x:.2} {y:.2}) scale({scale:.5})\">{}</g>",
+                    f.body.replace("currentColor", fg)
+                );
+            }
         }
     }
     s.push_str("</svg>");
@@ -184,9 +290,19 @@ pub fn scene_to_svg(scene: &Scene) -> String {
 fn font_faces(scene: &Scene) -> String {
     let mut used: Vec<(String, u16)> = vec![];
     for n in &scene.nodes {
-        let key = (n.font.clone(), if n.bold { 700 } else { 400 });
-        if !used.contains(&key) {
-            used.push(key);
+        let mut add = |font: &str, bold: bool| {
+            let key = (font.to_string(), if bold { 700 } else { 400 });
+            if !used.contains(&key) {
+                used.push(key);
+            }
+        };
+        if n.runs.is_empty() {
+            add(&n.font, n.bold);
+        }
+        for run in &n.runs {
+            if let Run::Text { marks, font, .. } = run {
+                add(font, marks.bold);
+            }
         }
     }
     let mut css = String::new();
@@ -217,14 +333,141 @@ fn font_faces(scene: &Scene) -> String {
     }
 }
 
+/// Opens and closes Markdown marks so that they nest, whatever the order in
+/// which the styles of a line start and end.
+#[derive(Default)]
+struct MarkStack {
+    out: String,
+    open: Vec<usize>,
+}
+
+/// Opening and closing signs, in the order of `flags`.
+const SIGNS: [(&str, &str); 4] = [("<u>", "</u>"), ("~~", "~~"), ("**", "**"), ("*", "*")];
+
+fn flags(m: Marks) -> [bool; 4] {
+    [m.underline, m.strike, m.bold, m.italic]
+}
+
+impl MarkStack {
+    /// Leaves open exactly the marks of `m`.
+    fn switch(&mut self, m: Marks) {
+        let want = flags(m);
+        while self.open.iter().any(|i| !want[*i]) {
+            let i = self.open.pop().expect("a mark to close");
+            self.out.push_str(SIGNS[i].1);
+        }
+        for (i, sign) in SIGNS.iter().enumerate() {
+            if want[i] && !self.open.contains(&i) {
+                self.out.push_str(sign.0);
+                self.open.push(i);
+            }
+        }
+    }
+}
+
+/// One line of a label in Markdown. Formulas become `$...$`, the form most
+/// Markdown readers typeset, and then a dollar of the text is escaped.
+fn markdown_line(pieces: &[Piece], dollars: bool) -> String {
+    // Signs only count next to a word, so blanks are kept apart, and carry the
+    // marks that both their neighbours have.
+    let mut bits: Vec<(String, Marks, bool)> = vec![];
+    for p in pieces {
+        match &p.segment {
+            Segment::Formula(f) => bits.push((format!("${}$", f.tex), p.style.marks, false)),
+            Segment::Text(t) => {
+                let t = if dollars {
+                    t.replace('$', "\\$")
+                } else {
+                    t.clone()
+                };
+                let core = t.trim();
+                let lead = t.len() - t.trim_start().len();
+                let tail = lead + core.len();
+                for (bit, blank) in [(&t[..lead], true), (core, false), (&t[tail..], true)] {
+                    if !bit.is_empty() {
+                        bits.push((bit.to_string(), p.style.marks, blank));
+                    }
+                }
+            }
+        }
+    }
+    let word = |b: &&(String, Marks, bool)| !b.2;
+    let mut stack = MarkStack::default();
+    for (i, (text, marks, blank)) in bits.iter().enumerate() {
+        let marks = if *blank {
+            let before = bits[..i].iter().rev().find(word).map(|b| b.1);
+            let after = bits[i..].iter().find(word).map(|b| b.1);
+            before.unwrap_or_default().and(after.unwrap_or_default())
+        } else {
+            *marks
+        };
+        stack.switch(marks);
+        stack.out.push_str(text);
+    }
+    stack.switch(Marks::default());
+    stack.out
+}
+
+/// A label in Markdown: its plain lines up to the first list joined in one, and
+/// the rest, if any, as lines to nest under it.
+fn markdown_label(n: &Node) -> (String, Vec<String>) {
+    let dollars = !content::formulas(&n.text).is_empty();
+    let lines = content::pieces(n);
+    let signs = rich::list_signs(lines.iter().map(|l| l.list));
+    let mut head: Vec<String> = vec![];
+    let mut rest: Vec<String> = vec![];
+    let mut before = ListKind::None;
+    for (l, sign) in lines.iter().zip(signs) {
+        let line = markdown_line(&l.pieces, dollars);
+        match l.list {
+            ListKind::Bullet => rest.push(format!("* {line}")),
+            ListKind::Number => rest.push(format!("{} {line}", sign.unwrap_or_default())),
+            ListKind::None if rest.is_empty() => head.push(line),
+            ListKind::None => {
+                // A blank line keeps it out of the item above.
+                if before != ListKind::None {
+                    rest.push(String::new());
+                }
+                rest.push(line);
+            }
+        }
+        before = l.list;
+    }
+    (head.join(" "), rest)
+}
+
 /// Markdown outline: the root becomes a heading, descendants nested bullets.
+/// A list inside a label nests one level deeper.
 pub fn to_markdown(map: &MindMap) -> String {
     let mut out = String::new();
     map.visit_depth_first(|n, d| {
-        if d == 0 {
-            let _ = writeln!(out, "# {}\n", n.text.replace('\n', " "));
+        let (mut head, mut rest) = markdown_label(n);
+        if n.text.is_empty() && n.image.is_some() {
+            head = "(image)".to_string();
+        } else if head.is_empty() && !rest.is_empty() {
+            // The outline needs something to hang the rest on.
+            let first = rest.remove(0);
+            head = match first.split_once(' ') {
+                Some((_, item)) => item.to_string(),
+                None => first,
+            };
+        }
+        let indent = if d == 0 {
+            let _ = writeln!(out, "# {head}\n");
+            String::new()
         } else {
-            let _ = writeln!(out, "{}* {}", "  ".repeat(d - 1), n.text.replace('\n', " "));
+            let _ = writeln!(out, "{}* {head}", "  ".repeat(d - 1));
+            "  ".repeat(d)
+        };
+        for line in &rest {
+            if line.is_empty() {
+                out.push('\n');
+            } else {
+                let _ = writeln!(out, "{indent}{line}");
+            }
+        }
+        if d == 0 && !rest.is_empty() {
+            out.push('\n');
         }
     });
     out
@@ -234,10 +477,17 @@ pub fn to_markdown(map: &MindMap) -> String {
 pub fn to_opml(map: &MindMap) -> String {
     fn go(map: &MindMap, id: u64, out: &mut String) {
         let n = &map.nodes[&id];
-        if n.children.is_empty() {
-            let _ = write!(out, "<outline text=\"{}\"/>", esc(&n.text));
+        // Later central ideas carry a marker so import can tell them from
+        // plain top level outlines (OPML allows custom attributes).
+        let mark = if map.extra_roots.contains(&id) {
+            " _mindloom=\"central\""
         } else {
-            let _ = write!(out, "<outline text=\"{}\">", esc(&n.text));
+            ""
+        };
+        if n.children.is_empty() {
+            let _ = write!(out, "<outline text=\"{}\"{mark}/>", esc(&n.text));
+        } else {
+            let _ = write!(out, "<outline text=\"{}\"{mark}>", esc(&n.text));
             for c in &n.children {
                 go(map, *c, out);
             }
@@ -245,7 +495,10 @@ pub fn to_opml(map: &MindMap) -> String {
         }
     }
     let mut body = String::new();
-    go(map, map.root, &mut body);
+    // Every central idea becomes a top level outline.
+    for r in map.roots() {
+        go(map, r, &mut body);
+    }
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?><opml version=\"2.0\"><head><title>{}</title></head><body>{}</body></opml>",
         esc(&map.nodes[&map.root].text),
@@ -294,6 +547,11 @@ pub fn from_opml(xml: &str) -> Result<MindMap, String> {
                     root
                 }
                 (Some(m), Some(p)) => m.add_child(*p, &text).ok_or("bad parent")?,
+                // A marked top level outline is another central idea; any other
+                // one (typical outliner files) becomes a branch of the first.
+                (Some(m), None) if tag.contains(" _mindloom=\"central\"") => {
+                    m.add_central_idea(&text)
+                }
                 (Some(m), None) => m.add_child(m.root, &text).ok_or("bad parent")?,
             };
             if !self_close {

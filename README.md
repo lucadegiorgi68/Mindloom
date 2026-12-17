@@ -26,9 +26,63 @@ Seven open licensed fonts are bundled in `ui/fonts` (SIL Open Font License, see
 Montserrat, Lora, Caveat, Patrick Hand, Pacifico and Source Code Pro. The
 catalogue lives in `crates/mindmap_core/src/fonts.rs`, which is the only place
 to edit to add a font (drop the `.woff2` files in `ui/fonts`, add an entry, and
-add the file names to `crates/mindmap_io/src/fontdata.rs`). Each node has its
+add the file names to `crates/mindmap_io/src/fontdata.rs`, then rebuild
+`crates/mindmap_core/src/font_metrics.rs` with `tools/font_metrics.html`, which
+explains how). Each node has its
 own font, new branches inherit their parent's font, and exported SVGs embed
 just the fonts and weights the map uses.
+
+## Text formatting and background
+
+While editing, select words and use the bar under the editor, or Ctrl or Cmd
+with B, I and U: bold, italic, underline, strikethrough, bulleted and numbered
+lists. In a list Enter starts the next item, and on an empty item it ends the
+list; elsewhere Enter adds a sibling and Shift+Enter a new line. With a node
+only selected, the same buttons of the format bar act on its whole text.
+
+The same bar sets the font and the size of the selected words, or of what you
+type next, and aligns the lines the selection touches to the left, centre or
+right. In the format bar, font and alignment apply to the whole text, and A- and
+A+ change every size by the same amount, so larger words stay larger.
+
+The Background button of the format bar puts a colour behind the text, from a
+set of soft colours or of your choice, or takes it away. The text turns dark or
+light to stay readable.
+
+Everything is saved in the `.mindloom` file and drawn in the SVG export.
+Markdown gets the marks and the lists but not fonts, sizes or alignment; OPML
+gets the plain text.
+
+## Files and recovery
+
+Save writes to the file the map came from; Save as (Ctrl or Cmd with Shift and
+S) picks another one. The window title shows the file, with a dot in front when
+there are unsaved changes; undoing back to the saved state clears it. New, Open,
+Import OPML and closing the window then ask whether to save first. The file keys
+work while editing too, and the text being typed is included in the save.
+
+A save replaces the file only once it is completely written, and asks first if
+something else changed the file in the meantime. While there are unsaved changes
+a recovery copy is kept in the app's data folder, every couple of seconds; after
+a crash it is offered at the next start. Recent, next to Open, lists the last
+ten files.
+
+In the browser of the dev server there are no files: saving is a download, and
+only the mark and the questions apply.
+
+## Formulas
+
+While editing a label, the Formula button writes `\( \)` and the Reaction button
+`\(\ce{ }\)`: type LaTeX, or a reaction such as `2H2 + O2 -> 2H2O`, between
+them. A preview shows the result, or what is wrong. Formulas can sit in the
+middle of text; one alone on its line takes the large style. A dollar sign is
+just a dollar sign.
+
+Formulas are typeset by MathJax 3.2.2 with mhchem (Apache 2.0), bundled in
+`ui/vendor/mathjax`, so nothing is downloaded. The drawings are checked by Rust,
+stored in the `.mindloom` file and embedded in the SVG export. Markdown gets
+`$...$`, OPML the source as typed. Accented letters inside `\text{}` use a
+system font; outside the formula they use the font of the node.
 
 ## Layout
 
@@ -43,7 +97,7 @@ just the fonts and weights the map uses.
 ## Develop
 
 ```
-cargo test                                              # 55 tests
+cargo test                                              # 150 tests
 cargo run -p mindmap_api --example dev_server           # UI at http://127.0.0.1:5173
 cargo run -p mindmap_io --example sample -- out.svg     # render a sample map
 ```
@@ -70,15 +124,28 @@ tauri build
 
 ## Shortcuts
 
-Tab add branch, Enter add sibling, F2 or double click edit, Delete remove,
+Tab add branch, Enter add sibling, C add a second central idea, F2 or double click edit, Delete remove, I add a picture as a node under the selected one, Shift+I place a free picture,
 Space fold, Ctrl or Cmd Z / Y undo and redo, S save, O open, N new, 0 fit.
 Drag a node to move it with its subtree. Shift plus drop on another node
 re-parents it. Wheel zooms, dragging the background pans.
 
+## Pictures
+
+A picture can be a node of the tree (toolbar "Image node", key I, or drop a file on a node) or
+sit on the canvas on its own (toolbar "Free image", key Shift+I, or drop a file on empty canvas). Pasting an image from the clipboard asks which of the two you want (N node, F free image, Esc cancel). A node
+can also take a picture on top of its text with the "Image" button of the format bar, and the text then
+becomes the caption. Drag a corner dot, or use the Size slider, to resize; the proportions are kept.
+PNG, JPEG, GIF, WebP and SVG are accepted. Big bitmaps are scaled down to 1600 px on the longest side.
+Pictures are stored once inside the `.mindloom` file (identical ones are shared, unused ones are dropped
+on save) and are embedded in the SVG export.
+
 ## Known limits
 
-* Text width is estimated from a per font average (measured in a browser, plus
-  headroom), so frames can be slightly loose or tight with unusual text such as
-  all capitals. Measuring each label for real is a later layout task.
+* Quit in the macOS Dock and turning the computer off do not ask about unsaved
+  changes. The recovery copy is offered at the next start.
+* Labels are measured with the real glyph widths of the bundled fonts. Only
+  characters those fonts lack (Greek, ideographs, emoji) are still estimated.
+* The editor shows the LaTeX source at the size of the label, so long formulas
+  wrap while they are being edited.
 * The Tauri shell is written but has only been built in CI, not on the machine
   that authored it.

@@ -1,61 +1,186 @@
+use crate::content::{self, Block};
 use crate::geom::Rect;
-use crate::model::{MindMap, NodeId, Side};
+use crate::model::{MindMap, Node, NodeId, Side, IMAGE_PAD_FRAMED, IMAGE_PAD_PLAIN};
+use crate::rich;
 use std::collections::BTreeMap;
 
 const H_GAP: f32 = 70.0;
 const V_GAP: f32 = 14.0;
+/// Empty space between the trees of two central ideas.
+const TREE_GAP: f32 = 140.0;
 
-/// Rough text measurement. The frontend can replace this later with real
-/// font metrics through `layout_with`.
-pub fn estimate_size(text: &str, font: &str, font_size: f32, framed: bool) -> (f32, f32) {
-    let lines: Vec<&str> = if text.is_empty() {
-        vec![""]
+/// Gap between a picture and its caption.
+const CAPTION_GAP: f32 = 6.0;
+/// Space a label without a frame keeps from its underline.
+const UNDERLINE_GAP: f32 = 8.0;
+/// Distance between the lines of a plain label, as a fraction of the size.
+const LINE_PITCH: f32 = 1.25;
+/// Air the background leaves around the text, and above the underline.
+const BACKGROUND_PAD_X: f32 = 6.0;
+const BACKGROUND_PAD_Y: f32 = 2.0;
+const UNDERLINE_CLEAR: f32 = 4.0;
+
+/// Padding around the picture of an image node.
+pub fn image_pad(framed: bool) -> f32 {
+    if framed {
+        IMAGE_PAD_FRAMED
     } else {
-        text.lines().collect()
-    };
-    let longest = lines
-        .iter()
-        .map(|l| l.chars().count())
-        .max()
-        .unwrap_or(0)
-        .max(2);
-    let pad = if framed { 36.0 } else { 14.0 };
-    let w = longest as f32 * font_size * crate::fonts::resolve(font).width + pad;
-    let h = lines.len() as f32 * font_size * 1.3 + pad * 0.8;
-    (w, h)
+        IMAGE_PAD_PLAIN
+    }
 }
 
-/// Measures a label: (text, font name, font size, framed) to (width, height).
-pub type Measure<'a> = &'a dyn Fn(&str, &str, f32, bool) -> (f32, f32);
+/// Headroom over the summed glyph widths, for kerning and rounding.
+const TEXT_SLACK: f32 = 1.02;
 
-pub fn layout(map: &MindMap) -> BTreeMap<NodeId, Rect> {
-    layout_with(map, &|text, font, size, framed| {
-        estimate_size(text, font, size, framed)
+/// Size of the label of a node, without padding.
+fn label_size(n: &Node, block: Option<&Block>) -> (f32, f32) {
+    if let Some(b) = block {
+        return (b.width * TEXT_SLACK, b.height);
+    }
+    let longest = n
+        .text
+        .lines()
+        .map(|l| crate::fonts::text_width(l, &n.font, n.bold, n.font_size) * TEXT_SLACK)
+        // An empty label still needs something to click on.
+        .fold(n.font_size, f32::max);
+    let lines = n.text.lines().count().max(1) as f32;
+    (longest, lines * n.font_size * 1.3)
+}
+
+/// Baseline of the last line of a plain label, in the node's rectangle.
+pub fn text_baseline(map: &MindMap, n: &Node, r: &Rect) -> f32 {
+    let framed = n.shape != crate::model::Shape::None;
+    if map.node_image_size(n.id).is_some() {
+        // The text is a caption under the picture.
+        r.bottom() - image_pad(framed) - n.font_size * 0.3
+    } else if framed {
+        let extra = (n.text.lines().count().max(1) as f32 - 1.0) * n.font_size * LINE_PITCH / 2.0;
+        r.cy + n.font_size * 0.35 + extra
+    } else {
+        r.bottom() - 12.0
+    }
+}
+
+/// The area behind the text of a node, for its background: as big as the
+/// content plus a little air. None without text.
+pub fn label_rect(map: &MindMap, n: &Node, r: &Rect) -> Option<Rect> {
+    if n.text.trim().is_empty() {
+        return None;
+    }
+    let block = content::block(map, n);
+    let (w, h) = label_size(n, block.as_ref());
+    let w = label_space(map, n, w);
+    let (top, bottom) = if block.is_some() {
+        let top = block_top(map, n, r, h);
+        (top, top + h)
+    } else {
+        let last = text_baseline(map, n, r);
+        let first = last - (n.text.lines().count() as f32 - 1.0) * n.font_size * LINE_PITCH;
+        (first - n.font_size * 0.95, last + n.font_size * 0.35)
+    };
+    let mut bottom = bottom + BACKGROUND_PAD_Y;
+    if n.shape == crate::model::Shape::None && map.node_image_size(n.id).is_none() {
+        // Never over the underline the label sits on.
+        bottom = bottom.min(r.bottom() - UNDERLINE_CLEAR);
+    }
+    let top = top - BACKGROUND_PAD_Y;
+    Some(Rect {
+        cx: r.cx,
+        cy: (top + bottom) / 2.0,
+        // An aligned caption can be as wide as its picture: never wider than
+        // the node.
+        w: (w + BACKGROUND_PAD_X * 2.0).min(r.w),
+        h: bottom - top,
     })
 }
 
-pub fn layout_with(map: &MindMap, measure: Measure) -> BTreeMap<NodeId, Rect> {
+/// The width in which the lines of a label are aligned: that of the label, or
+/// of the picture it is the caption of, if larger.
+fn label_space(map: &MindMap, n: &Node, width: f32) -> f32 {
+    match map.node_image_size(n.id) {
+        Some((iw, _)) if rich::is_aligned(n) => width.max(iw),
+        _ => width,
+    }
+}
+
+/// The label of a node with formulas, mixed styles, lists or aligned lines,
+/// placed inside the node's rectangle. Empty for a plain text label.
+pub fn place_runs(map: &MindMap, n: &Node, r: &Rect) -> Vec<content::Run> {
+    let Some(block) = content::block(map, n) else {
+        return vec![];
+    };
+    let top = block_top(map, n, r, block.height);
+    let space = label_space(map, n, block.width);
+    block.place(r.cx, top, space)
+}
+
+fn block_top(map: &MindMap, n: &Node, r: &Rect, height: f32) -> f32 {
+    let framed = n.shape != crate::model::Shape::None;
+    if map.node_image_size(n.id).is_some() {
+        r.bottom() - image_pad(framed) - height
+    } else if framed {
+        r.cy - height / 2.0
+    } else {
+        r.bottom() - UNDERLINE_GAP - height
+    }
+}
+
+pub fn layout(map: &MindMap) -> BTreeMap<NodeId, Rect> {
     let mut sizes = BTreeMap::new();
     for (id, n) in &map.nodes {
         let framed = n.shape != crate::model::Shape::None;
-        sizes.insert(*id, measure(&n.text, &n.font, n.font_size, framed));
+        let (lw, lh) = label_size(n, content::block(map, n).as_ref());
+        let size = match map.node_image_size(*id) {
+            // A picture node is the picture with its text, if any, as a caption.
+            Some((iw, ih)) => {
+                let pad = image_pad(framed) * 2.0;
+                if n.text.is_empty() {
+                    (iw + pad, ih + pad)
+                } else {
+                    // Some air beside a caption wider than its picture.
+                    (iw.max(lw + 14.0) + pad, ih + CAPTION_GAP + lh + pad)
+                }
+            }
+            None => {
+                let pad = if framed { 36.0 } else { 14.0 };
+                (lw + pad, lh + pad * 0.8)
+            }
+        };
+        sizes.insert(*id, size);
     }
     let mut out = BTreeMap::new();
-    let (rw, rh) = sizes[&map.root];
-    out.insert(
-        map.root,
-        Rect {
-            cx: 0.0,
-            cy: 0.0,
-            w: rw,
-            h: rh,
-        },
-    );
-    for side in [Side::Right, Side::Left] {
-        place_children(map, map.root, side, &sizes, &mut out);
+    // Where the next central idea's tree may start: the bottom of the trees
+    // above it, measured without their own manual offset, so dragging one
+    // central idea never shoves the others.
+    let mut cursor = 0.0_f32;
+    for (i, root) in map.roots().into_iter().enumerate() {
+        let mut tree = BTreeMap::new();
+        let (rw, rh) = sizes[&root];
+        tree.insert(
+            root,
+            Rect {
+                cx: 0.0,
+                cy: 0.0,
+                w: rw,
+                h: rh,
+            },
+        );
+        for side in [Side::Right, Side::Left] {
+            place_children(map, root, side, &sizes, &mut tree);
+        }
+        // Manual offsets are applied top down so they carry the whole subtree.
+        apply_offsets(map, root, 0.0, 0.0, &mut tree);
+        let rdy = map.nodes[&root].dy;
+        let top = tree.values().map(|r| r.top()).fold(f32::MAX, f32::min) - rdy;
+        let bottom = tree.values().map(|r| r.bottom()).fold(f32::MIN, f32::max) - rdy;
+        // The first tree stays centred on the origin; later ones stack below.
+        let ty = if i == 0 { 0.0 } else { cursor + TREE_GAP - top };
+        for r in tree.values_mut() {
+            r.cy += ty;
+        }
+        cursor = bottom + ty;
+        out.extend(tree);
     }
-    // Manual offsets are applied top down so they carry the whole subtree.
-    apply_offsets(map, map.root, 0.0, 0.0, &mut out);
     out
 }
 

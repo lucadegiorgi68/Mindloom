@@ -14,6 +14,7 @@ let editing = null;      // { id, fresh }
 let busy = false;
 let selLink = null;      // selected link id
 let linkMode = false;    // waiting for the second node of a new link
+let selFree = null;      // selected free image id
 
 // ---------- Rust bridge ----------
 async function call(cmd, args = {}) {
@@ -25,12 +26,19 @@ async function call(cmd, args = {}) {
 }
 
 // Commands run strictly in order, so fast typing can never reorder edits.
+// `args` can be a function, for arguments that take time to prepare: it runs
+// when the turn of the command comes.
 let queue = Promise.resolve();
 function act(cmd, args = {}) {
   const run = async () => {
     try {
-      const st = await call(cmd, args);
-      if (st.scene) { S = st; render(); }
+      const st = await call(cmd, typeof args === 'function' ? await args() : args);
+      if (st.scene) {
+        if (NEW_MAP.includes(cmd)) { formulaBodies.clear(); triedFormulas.clear(); }
+        await fetchFormulas(st);
+        S = st; render();
+        renderMissing();
+      }
       return st;
     } catch (e) {
       toast(String(e.message || e));
@@ -72,10 +80,13 @@ function render() {
   $('b-dark').classList.toggle('on', S.scene.dark_mode);
   $('b-undo').disabled = !S.can_undo;
   $('b-redo').disabled = !S.can_redo;
-  $('title').textContent = S.title;
+  $('title').textContent = (S.modified ? '\u25cf ' : '') + S.title;
+  $('title').title = S.modified ? 'There are unsaved changes' : '';
+  showWindowTitle();
   setupFonts(S.fonts);
   if (sel !== null && !nodeById(sel)) sel = null;
   if (selLink !== null && !S.scene.links.some((l) => l.id === selLink)) selLink = null;
+  if (selFree !== null && !S.scene.images.some((i) => i.id === selFree)) selFree = null;
   world.replaceChildren();
   const bg = el('g', {}, world);
   for (const b of S.scene.branches) {
@@ -87,16 +98,18 @@ function render() {
         'stroke-linejoin': 'round' }, bg);
     }
   }
+  drawFreeImages();
   drawLinks();
-  const rootRect = nodeById(S.root).rect;
-  for (const n of S.scene.nodes) drawNode(n, rootRect);
-  drawSelection(rootRect);
+  for (const n of S.scene.nodes) drawNode(n);
+  drawSelection();
+  drawImageHandles();
   drawLinkHandles();
   updateFormatBar();
   updateLinkBar();
+  updateImageBar();
 }
 
-function drawNode(n, rootRect) {
+function drawNode(n) {
   const r = n.rect;
   const g = el('g', { 'data-id': n.id }, world);
   el('rect', { x: r.cx - r.w / 2 - 4, y: r.cy - r.h / 2 - 4, width: r.w + 8, height: r.h + 8, class: 'hit',
@@ -111,16 +124,45 @@ function drawNode(n, rootRect) {
     el('path', { transform: `translate(${r.cx} ${r.cy})`, d: n.shape_path, fill: 'none', stroke: n.color,
       'stroke-width': 3, 'pointer-events': 'none' }, g);
   }
+  if (n.image) {
+    const i = n.image.rect, href = assetHref(n.image.asset, n.image.key);
+    const box = { x: i.cx - i.w / 2, y: i.cy - i.h / 2, width: i.w, height: i.h, 'pointer-events': 'none' };
+    if (href) el('image', { ...box, href, preserveAspectRatio: 'none', 'data-nimg': n.id }, g);
+    else el('rect', { ...box, class: 'imgph', 'data-nimg': n.id }, g);
+  }
   if (editing && editing.id === n.id) return; // the editor overlay shows the text
-  const lines = n.text.split('\n');
-  lines.forEach((line, i) => {
-    const t = el('text', { x: r.cx, y: n.text_baseline - (lines.length - 1 - i) * n.font_size * 1.25,
-      'text-anchor': 'middle', 'font-family': n.font_stack, 'font-size': n.font_size, 'font-weight': n.bold ? 700 : 400,
-      'font-style': n.italic ? 'italic' : 'normal' }, g);
+  const bg = n.background;
+  if (bg) {
+    const b = bg.rect;
+    el('rect', { class: 'textbg', x: b.cx - b.w / 2, y: b.cy - b.h / 2, width: b.w, height: b.h, rx: 6,
+      fill: bg.color, 'pointer-events': 'none' }, g);
+  }
+  const label = (x, y, anchor, line, m, stack = n.font_stack, size = n.font_size) => {
+    const t = el('text', { x, y, 'text-anchor': anchor, 'font-family': stack, 'font-size': size,
+      'font-weight': m.bold ? 700 : 400, 'font-style': m.italic ? 'italic' : 'normal' }, g);
+    const strokes = [m.underline && 'underline', m.strike && 'line-through'].filter(Boolean).join(' ');
+    // Blanks at the ends are drawn too, so the stroke has no gaps.
+    if (strokes) { t.style.textDecoration = strokes; t.style.whiteSpace = 'pre'; }
+    if (bg) t.style.fill = bg.text_color;
     t.textContent = line;
-  });
+  };
+  if (n.runs.length) {
+    for (const run of n.runs) {
+      if (run.kind === 'text') {
+        label(run.x, run.y, 'start', run.text, run.marks, stackOf(run.font), run.size);
+        continue;
+      }
+      const f = el('g', { class: 'formula', transform: `translate(${run.x} ${run.y}) scale(${run.scale})` }, g);
+      f.innerHTML = formulaBodies.get(run.key) || '';
+      if (bg) f.style.color = bg.text_color;
+    }
+  } else {
+    const lines = n.text.split('\n');
+    lines.forEach((line, i) =>
+      label(r.cx, n.text_baseline - (lines.length - 1 - i) * n.font_size * 1.25, 'middle', line, n));
+  }
   if (n.collapsed && n.has_children) {
-    const left = r.cx < rootRect.cx;
+    const left = n.side === 'Left';
     const fx = left ? r.cx - r.w / 2 - 14 : r.cx + r.w / 2 + 14;
     const f = el('g', { class: 'fold' }, g);
     el('circle', { cx: fx, cy: r.cy, r: 9 }, f);
@@ -129,15 +171,15 @@ function drawNode(n, rootRect) {
   }
 }
 
-function drawSelection(rootRect) {
+function drawSelection() {
   if (sel === null) return;
   const n = nodeById(sel);
   if (!n) return;
   const r = n.rect;
   el('rect', { class: 'sel', x: r.cx - r.w / 2 - 6, y: r.cy - r.h / 2 - 6, width: r.w + 12, height: r.h + 12,
     rx: 12 }, world);
-  const isRoot = sel === S.root;
-  const sides = isRoot ? [-1, 1] : [r.cx < rootRect.cx ? -1 : 1];
+  // A central idea (the first or a later one) grows branches on both sides.
+  const sides = n.central ? [-1, 1] : [n.side === 'Left' ? -1 : 1];
   for (const d of sides) {
     const g = el('g', { class: 'plus', 'data-plus': sel }, world);
     el('circle', { cx: r.cx + d * (r.w / 2 + 22), cy: r.cy, r: 11, 'data-plus': sel }, g);
@@ -146,6 +188,391 @@ function drawSelection(rootRect) {
     t.textContent = '+';
   }
 }
+
+// ---------- Images ----------
+// Pictures are stored once in Rust. The scene only names them, so the bytes
+// are fetched on first use and kept here, keyed by fingerprint (an id can be
+// handed out again after an undo, the fingerprint cannot).
+const pictures = new Map(); // key -> data URL
+const loadingPictures = new Set();
+function assetHref(asset, key) {
+  const hit = pictures.get(key);
+  if (hit) return hit;
+  if (!loadingPictures.has(key)) {
+    loadingPictures.add(key);
+    call('get_asset', { id: asset }).then((r) => {
+      pictures.set(key, `data:${r.mime};base64,${r.data}`);
+      loadingPictures.delete(key);
+      if (S) render();
+    }).catch(() => loadingPictures.delete(key));
+  }
+  return null;
+}
+
+function drawFreeImages() {
+  for (const f of S.scene.images) {
+    const r = f.rect, href = assetHref(f.asset, f.key);
+    const box = { x: r.cx - r.w / 2, y: r.cy - r.h / 2, width: r.w, height: r.h, 'data-fid': f.id, 'data-fimg': f.id };
+    if (href) el('image', { ...box, href, preserveAspectRatio: 'none', class: 'fimg' }, world);
+    else el('rect', { ...box, class: 'imgph fimg' }, world);
+  }
+}
+
+// The picture that is selected, either a free one or the one inside the selected node.
+function imageBox() {
+  if (selFree !== null) {
+    const f = S.scene.images.find((i) => i.id === selFree);
+    return f ? { kind: 'free', id: f.id, rect: f.rect } : null;
+  }
+  const n = sel === null ? null : nodeById(sel);
+  return n && n.image ? { kind: 'node', id: n.id, rect: n.image.rect } : null;
+}
+
+const CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+function drawImageHandles() {
+  const b = imageBox();
+  if (!b || editing) return;
+  const r = b.rect;
+  if (b.kind === 'free') {
+    el('rect', { class: 'sel fsel', x: r.cx - r.w / 2 - 3, y: r.cy - r.h / 2 - 3, width: r.w + 6, height: r.h + 6 }, world);
+  }
+  for (const [a, c] of CORNERS) {
+    el('circle', { class: 'ih ' + (a * c > 0 ? 'nwse' : 'nesw'), cx: r.cx + a * r.w / 2, cy: r.cy + c * r.h / 2,
+      r: 7, 'data-ih': `${a},${c}` }, world);
+  }
+}
+
+// Shows a picture at another width without asking Rust: used while a handle
+// or the slider is moving. The change is sent once, when it is released.
+function previewImageWidth(b, width) {
+  const r = b.rect, h = width * r.h / r.w;
+  const img = world.querySelector(b.kind === 'free' ? `[data-fimg="${b.id}"]` : `[data-nimg="${b.id}"]`);
+  if (img) {
+    img.setAttribute('x', r.cx - width / 2); img.setAttribute('y', r.cy - h / 2);
+    img.setAttribute('width', width); img.setAttribute('height', h);
+  }
+  for (const hd of world.querySelectorAll('.ih')) {
+    const [a, c] = hd.getAttribute('data-ih').split(',').map(Number);
+    hd.setAttribute('cx', r.cx + a * width / 2); hd.setAttribute('cy', r.cy + c * h / 2);
+  }
+  const fs = world.querySelector('.fsel');
+  if (fs) {
+    fs.setAttribute('x', r.cx - width / 2 - 3); fs.setAttribute('y', r.cy - h / 2 - 3);
+    fs.setAttribute('width', width + 6); fs.setAttribute('height', h + 6);
+  }
+}
+const clampWidth = (w) => Math.max(24, Math.min(2400, w));
+
+function updateImageBar() {
+  const b = imageBox(), bar = $('imagebar');
+  bar.hidden = !b || !!editing;
+  if (bar.hidden) return;
+  bar.style.bottom = $('formatbar').hidden ? '46px' : 54 + $('formatbar').offsetHeight + 'px';
+  const w = Math.round(b.rect.w);
+  $('i-size').value = w;
+  $('i-size-val').textContent = w + ' px';
+  $('i-replace').hidden = b.kind === 'free';
+  $('i-remove').textContent = b.kind === 'free' ? 'Delete' : 'Remove';
+}
+
+$('i-size').oninput = (e) => {
+  const b = imageBox();
+  if (!b) return;
+  const w = Number(e.target.value);
+  $('i-size-val').textContent = w + ' px';
+  previewImageWidth(b, w);
+};
+$('i-size').onchange = (e) => {
+  const b = imageBox();
+  if (b) act('set_image_width', { kind: b.kind, id: b.id, width: Number(e.target.value) });
+};
+$('i-replace').onclick = async () => {
+  const f = await pickImage();
+  if (f && sel !== null) addImage(f, 'attach', { id: sel });
+};
+$('i-remove').onclick = () => {
+  const b = imageBox();
+  if (!b) return;
+  if (b.kind === 'free') act('delete_free_image', { id: b.id });
+  else act('remove_node_image', { id: b.id });
+};
+
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml'];
+const loadImageEl = (url) => new Promise((res, rej) => {
+  const i = new Image();
+  i.onload = () => res(i);
+  i.onerror = () => rej(new Error('Could not read this image'));
+  i.src = url;
+});
+const blobToBase64 = (blob) => new Promise((res, rej) => {
+  const r = new FileReader();
+  r.onload = () => res(String(r.result).split(',')[1]);
+  r.onerror = () => rej(new Error('Could not read this image'));
+  r.readAsDataURL(blob);
+});
+
+// Reads a file into { mime, data (base64), w, h }. Big pictures are scaled
+// down first (longest side 1600 px) so maps and save files stay light.
+async function readImage(file) {
+  if (!IMAGE_TYPES.includes(file.type)) throw new Error('Use a PNG, JPEG, GIF, WebP or SVG image');
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await loadImageEl(url);
+    let w = img.naturalWidth || 300, h = img.naturalHeight || 200;
+    let blob = file, mime = file.type;
+    const MAXSIDE = 1600;
+    if (mime !== 'image/svg+xml' && (Math.max(w, h) > MAXSIDE || file.size > 2.5e6)) {
+      const k = Math.min(1, MAXSIDE / Math.max(w, h));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      mime = mime === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+      blob = await new Promise((r) => c.toBlob(r, mime, 0.9));
+      if (!blob) throw new Error('Could not process this image');
+      w = c.width; h = c.height;
+    }
+    if (blob.size > 8e6) throw new Error('This image is too large (8 MB at most)');
+    return { mime, data: await blobToBase64(blob), w, h };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function pickImage() {
+  return new Promise((resolve) => {
+    const inp = $('img-input');
+    inp.value = '';
+    inp.onchange = () => resolve(inp.files[0] || null);
+    inp.click();
+  });
+}
+
+// mode "node": new child of opts.parent. "attach": into node opts.id.
+// "free": on the canvas at opts.x, opts.y.
+async function addImage(file, mode, opts = {}) {
+  let img;
+  try { img = await readImage(file); } catch (e) { toast(String(e.message || e)); return; }
+  const st = await act('add_image', { mode, mime: img.mime, data: img.data, pixel_width: img.w, pixel_height: img.h, ...opts });
+  if (!st) return;
+  selLink = null;
+  if (mode === 'free') { selFree = st.new_free; sel = null; render(); return; }
+  selFree = null; sel = st.new_id; render(); ensureVisible(st.new_id);
+}
+const viewCentre = () => toWorld(innerWidth / 2, innerHeight / 2);
+
+$('b-img-node').onclick = async () => {
+  const f = await pickImage();
+  if (f) addImage(f, 'node', { parent: sel ?? S.root });
+};
+$('b-img-free').onclick = async () => {
+  const f = await pickImage();
+  if (f) { const c = viewCentre(); addImage(f, 'free', { x: c.x, y: c.y }); }
+};
+$('f-image').onclick = async () => {
+  const f = await pickImage();
+  if (f && sel !== null) addImage(f, 'attach', { id: sel });
+};
+
+// Paste an image: ask whether it becomes a node or a free picture. The
+// target node is fixed at paste time, so a click elsewhere cannot change it.
+let pendingPaste = null; // { file, parent }
+function askPasteMode(file) {
+  pendingPaste = { file, parent: sel ?? S.root };
+  const n = nodeById(pendingPaste.parent);
+  $('pc-node').textContent = n && n.text.trim() ? `Node under "${n.text.trim().split('\n')[0].slice(0, 24)}"` : 'Node';
+  $('pastechoice').hidden = false;
+  $('pc-node').focus();
+}
+function closePaste(mode) {
+  const p = pendingPaste;
+  pendingPaste = null;
+  $('pastechoice').hidden = true;
+  if (!p || !mode) return;
+  if (mode === 'node') addImage(p.file, 'node', { parent: p.parent });
+  else { const c = viewCentre(); addImage(p.file, 'free', { x: c.x, y: c.y }); }
+}
+$('pc-node').onclick = () => closePaste('node');
+$('pc-free').onclick = () => closePaste('free');
+$('pc-cancel').onclick = () => closePaste(null);
+addEventListener('paste', (e) => {
+  if (editing || leaving || asking) return;
+  const item = [...(e.clipboardData?.items || [])].find((i) => i.kind === 'file' && i.type.startsWith('image/'));
+  const f = item && item.getAsFile();
+  if (!f) return;
+  e.preventDefault();
+  askPasteMode(f);
+});
+// Drop an image file: onto a node it becomes a child node, elsewhere a free picture.
+addEventListener('dragover', (e) => {
+  if ([...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault();
+});
+addEventListener('drop', (e) => {
+  const f = [...(e.dataTransfer?.files || [])].find((x) => x.type.startsWith('image/'));
+  if (!f) return;
+  e.preventDefault();
+  if (leaving || asking) return;
+  const w = toWorld(e.clientX, e.clientY), t = nodeAt(w, null);
+  if (t) addImage(f, 'node', { parent: t.id });
+  else addImage(f, 'free', { x: w.x, y: w.y });
+});
+
+// ---------- Formulas ----------
+// Rust finds the formulas in a label, places them and keeps their drawings.
+// Here they are only typeset, with MathJax, and handed over as SVG.
+const NEW_MAP = ['new', 'load_json', 'import_opml', 'open_file', 'recover'];
+const formulaBodies = new Map(); // key -> drawing, as checked by Rust
+const triedFormulas = new Set(); // keys that could not be rendered
+const typeset = new Map(); // key -> { svg } or { error }
+
+// MathJax is big, so it is loaded by the first formula that needs it.
+let mathLoading = null;
+function loadMath() {
+  if (mathLoading) return mathLoading;
+  window.MathJax = {
+    startup: { typeset: false },
+    tex: { packages: ['base', 'ams', 'boldsymbol', 'cancel', 'color', 'mhchem', 'textmacros', 'unicode', 'upgreek'] },
+    // Each drawing carries its own outlines, so it can be stored on its own.
+    svg: { fontCache: 'none' },
+    options: { enableMenu: false, enableAssistiveMml: false },
+  };
+  mathLoading = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'vendor/mathjax/tex-svg-full.js';
+    s.onload = resolve;
+    s.onerror = () => reject(new Error('Could not load the formula renderer'));
+    document.head.appendChild(s);
+  }).then(() => MathJax.startup.promise);
+  mathLoading.catch(() => { mathLoading = null; });
+  return mathLoading;
+}
+
+async function typesetFormula(f) {
+  if (typeset.has(f.key)) return typeset.get(f.key);
+  await loadMath();
+  let out;
+  try {
+    MathJax.texReset(); // formulas must not depend on the ones before them
+    const svg = MathJax.tex2svg(f.tex, { display: f.display }).querySelector('svg');
+    const bad = svg.querySelector('[data-mjx-error]');
+    // MathJax draws the rules inside tables through its style sheet, which
+    // does not travel with the drawing.
+    for (const l of svg.querySelectorAll('[data-line], [data-frame]')) {
+      l.setAttribute('stroke-width', 70);
+      l.setAttribute('fill', 'none');
+      if (l.classList.contains('mjx-dashed')) l.setAttribute('stroke-dasharray', '140');
+      if (l.classList.contains('mjx-dotted')) {
+        l.setAttribute('stroke-dasharray', '0 140'); l.setAttribute('stroke-linecap', 'round');
+      }
+    }
+    out = bad ? { error: bad.getAttribute('data-mjx-error') } : { svg: new XMLSerializer().serializeToString(svg) };
+  } catch (e) {
+    out = { error: String(e.message || e) };
+  }
+  typeset.set(f.key, out);
+  return out;
+}
+
+// The formulas that can be typeset, in the form Rust takes them.
+async function renderings(list) {
+  const out = [];
+  for (const f of list) {
+    const r = await typesetFormula(f);
+    if (r.svg) out.push({ tex: f.tex, display: f.display, svg: r.svg });
+  }
+  return out;
+}
+const parseText = async (text) => (await call('parse_text', { text })).lines;
+async function formulasOf(text) {
+  if (!text.includes('\\(')) return [];
+  try {
+    return await renderings((await parseText(text)).flat().filter((s) => s.key));
+  } catch (e) {
+    toast(String(e.message || e));
+    return []; // the text is saved anyway, and shows its source
+  }
+}
+
+// Drawings do not travel with every scene: the ones not seen yet are fetched.
+async function fetchFormulas(st) {
+  const keys = new Set(st.scene.nodes.flatMap((n) => n.runs).filter((r) => r.key && !formulaBodies.has(r.key)).map((r) => r.key));
+  if (!keys.size) return;
+  const got = (await call('get_formulas', { keys: [...keys] })).formulas;
+  for (const k in got) formulaBodies.set(k, got[k]);
+}
+
+// Renders what the map lacks, for example after importing an outline.
+async function renderMissing() {
+  const todo = S.missing_formulas.filter((f) => !triedFormulas.has(f.key));
+  if (!todo.length) return;
+  for (const f of todo) triedFormulas.add(f.key);
+  try {
+    const formulas = await renderings(todo);
+    if (!formulas.length) return;
+    const st = await act('store_formulas', { formulas });
+    const left = new Set(st?.missing_formulas.map((f) => f.key));
+    if (st) for (const f of todo) if (!left.has(f.key)) triedFormulas.delete(f.key);
+  } catch (e) {
+    toast(String(e.message || e));
+  }
+}
+
+// Live preview under the editor.
+let previewRun = 0;
+async function updatePreview() {
+  const run = ++previewRun, box = $('preview'), text = textOf(readEditor());
+  if (!text.includes('\\(')) { box.hidden = true; placeMathBar(); return; }
+  const rows = [];
+  try {
+    for (const line of await parseText(text)) {
+      const row = document.createElement('div'), reasons = [];
+      for (const s of line) {
+        const part = document.createElement('span');
+        const r = s.key ? await typesetFormula(s) : null;
+        if (!r) part.textContent = s.text;
+        else if (r.svg) part.innerHTML = r.svg;
+        else {
+          part.className = 'bad'; part.textContent = s.tex;
+          const why = document.createElement('div');
+          why.className = 'why'; why.textContent = r.error;
+          reasons.push(why);
+        }
+        row.appendChild(part);
+      }
+      rows.push(row, ...reasons);
+    }
+  } catch (e) {
+    toast(String(e.message || e));
+  }
+  if (run !== previewRun || !editing) return; // something newer was typed
+  box.replaceChildren(...rows);
+  box.hidden = !rows.length;
+  placeMathBar();
+}
+
+function placeMathBar() {
+  const bar = $('mathbar'), e = editor.getBoundingClientRect();
+  bar.hidden = editor.hidden;
+  if (bar.hidden) return;
+  const half = bar.offsetWidth / 2, below = e.bottom + 6;
+  bar.style.left = Math.max(half + 8, Math.min(innerWidth - half - 8, e.left + e.width / 2)) + 'px';
+  bar.style.top = (below + bar.offsetHeight < innerHeight ? below : Math.max(8, e.top - 6 - bar.offsetHeight)) + 'px';
+}
+
+// Puts the delimiters around the selected text, or leaves the cursor between them.
+function insertFormula(before, after) {
+  const s = getSelection(), picked = s.toString().replace(/\s*\n\s*/g, ' ');
+  // Inside an empty formula, for example to turn it into a reaction.
+  const t = s.anchorNode, at = s.anchorOffset;
+  if (s.isCollapsed && t?.nodeType === Node.TEXT_NODE && t.data.slice(at - 2, at) === '\\(' && t.data.slice(at, at + 2) === '\\)') {
+    s.setBaseAndExtent(t, at - 2, t, at + 2);
+  }
+  document.execCommand('insertText', false, before + picked + after);
+  for (let i = 0; i < after.length; i++) s.modify('move', 'backward', 'character');
+}
+// Pressing the bar must not take the focus: losing it closes the editor.
+$('mathbar').addEventListener('mousedown', (e) => e.preventDefault());
+$('m-formula').onclick = () => insertFormula('\\(', '\\)');
+$('m-reaction').onclick = () => insertFormula('\\(\\ce{', '}\\)');
 
 // ---------- Fonts ----------
 // The catalogue lives in Rust. Here it only becomes @font-face rules and the
@@ -278,18 +705,66 @@ for (const b of document.querySelectorAll('#shapes button')) {
 }
 $('f-bold').onclick = () => { const m = meta(sel); m && act('set_format', { id: sel, bold: !m.bold }); };
 $('f-italic').onclick = () => { const m = meta(sel); m && act('set_format', { id: sel, italic: !m.italic }); };
+$('f-underline').onclick = () => { const m = meta(sel); m && act('set_format', { id: sel, underline: !m.underline }); };
+$('f-strike').onclick = () => { const m = meta(sel); m && act('set_format', { id: sel, strike: !m.strike }); };
+const allItems = (m, kind) => m.lines.some((l) => l.list === kind) && m.lines.every((l) => l.list === kind || !l.parts.length);
+for (const [b, kind] of [['f-bullet', 'Bullet'], ['f-number', 'Number']]) {
+  $(b).onclick = () => { const m = meta(sel); m && act('set_format', { id: sel, list: allItems(m, kind) ? 'None' : kind }); };
+}
+
+const allAligned = (m, align) => m.lines.every((l) => l.align === align);
+for (const b of document.querySelectorAll('#f-align button')) {
+  b.onclick = () => sel !== null && act('set_format', { id: sel, align: b.dataset.align });
+}
+
+// Soft colours for the ground of a text, so it stays easy to read.
+const BACKGROUNDS = ['#ffe3e0', '#ffe9cc', '#fff4bf', '#e0f5d0', '#d2f3f1', '#d9ebff', '#e8dfff', '#fbe0f4', '#e6e9ef'];
+let bgOpen = null; // the node the picker is open for
+const setBackground = (color) => sel !== null && act('set_background', { id: sel, color });
+for (const c of BACKGROUNDS) {
+  const i = document.createElement('i');
+  i.style.background = c; i.title = c; i.dataset.color = c;
+  i.onclick = () => setBackground(c);
+  $('bg-swatches').appendChild(i);
+}
+$('f-background').onclick = () => { bgOpen = bgOpen === sel ? null : sel; updateFormatBar(); };
+$('bg-none').onclick = () => setBackground(null);
+// While the colour is being chosen it is only shown; the choice is one step.
+$('bg-color').oninput = (e) => world.querySelector(`g[data-id="${sel}"] .textbg`)?.setAttribute('fill', e.target.value);
+$('bg-color').onchange = (e) => setBackground(e.target.value);
+
+function updateBackgroundPicker(m) {
+  const box = $('bgpick');
+  if (bgOpen !== sel) bgOpen = null;
+  box.hidden = bgOpen === null || !m;
+  if (box.hidden) return;
+  $('bg-none').classList.toggle('on', !m.background);
+  for (const i of document.querySelectorAll('#bg-swatches i')) i.classList.toggle('on', i.dataset.color === m.background);
+  $('bg-color').value = m.background || '#ffffff';
+  const b = $('f-background').getBoundingClientRect(), half = box.offsetWidth / 2;
+  box.style.left = Math.max(half + 8, Math.min(innerWidth - half - 8, b.left + b.width / 2)) + 'px';
+  box.style.top = $('formatbar').getBoundingClientRect().top - box.offsetHeight - 8 + 'px';
+}
+
 $('f-smaller').onclick = () => { const m = meta(sel); m && act('set_format', { id: sel, font_size: m.font_size - 2 }); };
 $('f-bigger').onclick = () => { const m = meta(sel); m && act('set_format', { id: sel, font_size: m.font_size + 2 }); };
 
 function updateFormatBar() {
   const bar = $('formatbar');
   bar.hidden = sel === null || !!editing;
-  if (bar.hidden) return;
+  if (bar.hidden) { updateBackgroundPicker(null); return; }
   const m = meta(sel), n = nodeById(sel);
   for (const b of document.querySelectorAll('#shapes button')) b.classList.toggle('on', b.dataset.shape === m.shape);
   $('f-font').value = m.font;
   $('f-bold').classList.toggle('on', m.bold);
   $('f-italic').classList.toggle('on', m.italic);
+  $('f-underline').classList.toggle('on', m.underline);
+  $('f-strike').classList.toggle('on', m.strike);
+  $('f-bullet').classList.toggle('on', allItems(m, 'Bullet'));
+  $('f-number').classList.toggle('on', allItems(m, 'Number'));
+  for (const b of document.querySelectorAll('#f-align button')) b.classList.toggle('on', allAligned(m, b.dataset.align));
+  $('f-background').classList.toggle('on', !!m.background);
+  updateBackgroundPicker(m);
   $('f-color').value = n.color;
 }
 
@@ -309,6 +784,7 @@ let drag = null;
 let lastDown = { id: -1, t: 0 };
 
 svg.addEventListener('pointerdown', (e) => {
+  if (pendingPaste) closePaste(null);
   if (editing) { commitEdit(); }
   const plus = e.target.closest('[data-plus]');
   if (plus) { e.stopPropagation(); addChild(Number(plus.getAttribute('data-plus'))); return; }
@@ -317,6 +793,13 @@ svg.addEventListener('pointerdown', (e) => {
   svg.setPointerCapture(e.pointerId);
   if (linkMode) {
     if (hit) finishLink(Number(hit.getAttribute('data-id'))); else setLinkMode(false);
+    return;
+  }
+  const ih = e.target.closest('[data-ih]');
+  const b = ih && imageBox();
+  if (b) {
+    const corner = ih.getAttribute('data-ih').split(',').map(Number);
+    drag = { kind: 'resize', b, corner, width: b.rect.w, moved: false, sx: e.clientX, sy: e.clientY };
     return;
   }
   const lh = e.target.closest('[data-lh]');
@@ -331,6 +814,15 @@ svg.addEventListener('pointerdown', (e) => {
     return;
   }
   selLink = null;
+  const fhit = e.target.closest('[data-fid]');
+  if (!hit && fhit) {
+    // A free picture: select it, and dragging from here moves it.
+    const id = Number(fhit.getAttribute('data-fid'));
+    sel = null; selFree = id; render();
+    drag = { kind: 'free', id, sx: e.clientX, sy: e.clientY, moved: false };
+    return;
+  }
+  selFree = null;
   if (hit) {
     const id = Number(hit.getAttribute('data-id'));
     // Double click is detected by hand: redrawing on pointerdown detaches the
@@ -359,6 +851,25 @@ svg.addEventListener('pointermove', (e) => {
   if (drag.kind === 'link') {
     if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
     if (drag.moved) previewLinkDrag(drag, toWorld(e.clientX, e.clientY));
+    return;
+  }
+  if (drag.kind === 'resize') {
+    if (Math.abs(dx) + Math.abs(dy) > 2) drag.moved = true;
+    if (!drag.moved) return;
+    // Project the pointer on the diagonal through the dragged corner, so the
+    // picture keeps its proportions and the dot stays under the pointer.
+    const r = drag.b.rect, w = toWorld(e.clientX, e.clientY), half = Math.hypot(r.w, r.h) / 2;
+    const t = ((w.x - r.cx) * drag.corner[0] * r.w / 2 + (w.y - r.cy) * drag.corner[1] * r.h / 2) / half;
+    drag.width = clampWidth(r.w * t / half);
+    previewImageWidth(drag.b, drag.width);
+    return;
+  }
+  if (drag.kind === 'free') {
+    if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
+    if (drag.moved) {
+      world.querySelectorAll('.ih, .fsel').forEach((n) => n.remove());
+      world.querySelector(`[data-fimg="${drag.id}"]`)?.setAttribute('transform', `translate(${dx / view.k} ${dy / view.k})`);
+    }
     return;
   }
   if (drag.kind === 'pan') {
@@ -422,6 +933,16 @@ svg.addEventListener('pointerup', async (e) => {
   const d = drag; drag = null;
   svg.classList.remove('panning');
   if (d && d.kind === 'link') { await finishLinkDrag(d, toWorld(e.clientX, e.clientY)); return; }
+  if (d && d.kind === 'resize') {
+    if (d.moved && Math.round(d.width) !== Math.round(d.b.rect.w)) {
+      await act('set_image_width', { kind: d.b.kind, id: d.b.id, width: d.width });
+    } else if (d.moved) render();
+    return;
+  }
+  if (d && d.kind === 'free') {
+    if (d.moved) await act('move_free_image', { id: d.id, dx: (e.clientX - d.sx) / view.k, dy: (e.clientY - d.sy) / view.k });
+    return;
+  }
   if (!d || d.kind !== 'node' || !d.moved) return;
   if (d.id === S.root) { render(); return; }
   const dx = (e.clientX - d.sx) / view.k, dy = (e.clientY - d.sy) / view.k;
@@ -446,13 +967,215 @@ svg.addEventListener('wheel', (e) => {
 // ---------- Editing ----------
 const editor = $('editor');
 
-function placeEditor(sx, sy, fontSize, bold, italic, stack) {
+// The editor holds one <div> per line, with data-list and data-align, plain
+// b, i, u, s elements for the marks, and spans for words with a font or a size
+// of their own. Rust reads and writes the same thing as lines of parts; nothing
+// else that ends up in the editor is ever read.
+const MARK_TAGS = { bold: 'b', italic: 'i', underline: 'u', strike: 's' };
+const PART_KEYS = [...Object.keys(MARK_TAGS), 'font', 'size'];
+// Look of the text that has none of its own, and the zoom sizes are shown at.
+let base = { font: 'Open Sans', size: 20, k: 1 };
+// Catalogue name of the first family of a CSS list, or null.
+function fontNamed(css) {
+  const first = css.split(',')[0].trim().replace(/^["']|["']$/g, '').toLowerCase();
+  return S.fonts.find((f) => f.name.toLowerCase() === first)?.name || null;
+}
+// Null for what is not a size in pixels, like the keyword of a size on its way.
+const sizeOf = (css) => (/^[\d.]+px$/.test(css) ? Math.round(parseFloat(css) / base.k * 10) / 10 : null);
+
+function writeEditor(lines) {
+  editor.replaceChildren(...(lines.length ? lines : [{ list: 'None', parts: [] }]).map((l) => {
+    const row = document.createElement('div');
+    row.dataset.list = l.list;
+    row.dataset.align = l.align || 'Center';
+    for (const p of l.parts) {
+      let node = document.createTextNode(p.text);
+      for (const m in MARK_TAGS) {
+        if (!p[m]) continue;
+        const e = document.createElement(MARK_TAGS[m]);
+        e.appendChild(node); node = e;
+      }
+      if (p.font || p.size) {
+        const e = document.createElement('span');
+        if (p.font) e.style.fontFamily = `"${p.font}"`;
+        if (p.size) e.style.fontSize = p.size * base.k + 'px';
+        e.appendChild(node); node = e;
+      }
+      row.appendChild(node);
+    }
+    if (!l.parts.length) row.appendChild(document.createElement('br'));
+    return row;
+  }));
+}
+
+function readEditor() {
+  const lines = [];
+  let cur = null;
+  const open = ([list, align]) => { cur = { list, align, parts: [] }; lines.push(cur); };
+  const walk = (node, marks, kind) => {
+    for (const c of node.childNodes) {
+      if (c.nodeType === Node.TEXT_NODE) {
+        if (!cur) open(kind);
+        c.data.split('\n').forEach((text, i) => {
+          if (i) open(kind);
+          // Editing can cut a text in pieces that look the same: they are one.
+          const last = cur.parts[cur.parts.length - 1];
+          if (last && PART_KEYS.every((m) => last[m] === marks[m])) last.text += text;
+          else if (text) cur.parts.push({ text, ...marks });
+        });
+      } else if (c.nodeName === 'BR') {
+        // The last break of a line only holds the line open.
+        if (!cur) open(kind);
+        if (c.nextSibling) open(kind);
+      } else if (c.nodeName === 'DIV' || c.nodeName === 'P') {
+        const own = [c.dataset.list || 'None', c.dataset.align || 'Center'];
+        open(own);
+        walk(c, marks, own);
+        cur = null;
+      } else if (c.nodeType === Node.ELEMENT_NODE) {
+        const s = c.style, line = s.textDecorationLine || s.textDecoration || '';
+        const weight = s.fontWeight, tag = c.nodeName;
+        const font = fontNamed(s.fontFamily) || marks.font || base.font;
+        const size = sizeOf(s.fontSize) || marks.size || base.size;
+        walk(c, {
+          bold: weight ? weight === 'bold' || +weight >= 600 : marks.bold || tag === 'B' || tag === 'STRONG',
+          italic: s.fontStyle ? s.fontStyle === 'italic' : marks.italic || tag === 'I' || tag === 'EM',
+          underline: marks.underline || tag === 'U' || line.includes('underline'),
+          strike: marks.strike || tag === 'S' || tag === 'STRIKE' || tag === 'DEL' || line.includes('line-through'),
+          // Null is the look of the node.
+          font: font === base.font ? null : font,
+          size: size === base.size ? null : size,
+        }, kind);
+      }
+    }
+  };
+  walk(editor, { bold: false, italic: false, underline: false, strike: false, font: null, size: null }, ['None', 'Center']);
+  return lines;
+}
+const textOf = (lines) => lines.map((l) => l.parts.map((p) => p.text).join('')).join('\n');
+
+// The lines the selection touches.
+function pickedRows() {
+  const s = getSelection();
+  if (!s.rangeCount || !editor.contains(s.anchorNode)) return [];
+  const r = s.getRangeAt(0);
+  return [...editor.children].filter((d) => r.intersectsNode(d));
+}
+
+function toggleMark(command) {
+  document.execCommand('styleWithCSS', false, false);
+  document.execCommand(command);
+  updateMarkButtons();
+}
+function toggleList(kind) {
+  const rows = pickedRows(), off = rows.every((d) => d.dataset.list === kind);
+  for (const d of rows) d.dataset.list = off ? 'None' : kind;
+  editorChanged();
+}
+function setAlign(align) {
+  for (const d of pickedRows()) d.dataset.align = align;
+  editorChanged();
+}
+
+// The browser applies a font by name, also to what is about to be typed with no
+// selection. For sizes it only has seven steps: the largest stands in for the
+// one wanted, which replaces it wherever it lands.
+const STAND_IN = 'xxx-large';
+let newSize = null; // the size the stand-in is for
+let nextSize = null; // { node, offset, size }: size of the text typed at this caret
+function applyFont(name) {
+  document.execCommand('styleWithCSS', false, true);
+  document.execCommand('fontName', false, name);
+  editorChanged();
+}
+function applySize(size) {
+  const s = getSelection();
+  newSize = size;
+  document.execCommand('styleWithCSS', false, true);
+  document.execCommand('fontSize', false, 7);
+  nextSize = s.isCollapsed ? { node: s.anchorNode, offset: s.anchorOffset, size } : null;
+  editorChanged();
+}
+function settleSizes() {
+  for (const e of editor.querySelectorAll('[style*="font-size"]')) {
+    if (e.style.fontSize.endsWith(STAND_IN)) e.style.fontSize = newSize * base.k + 'px';
+  }
+}
+// Font and size at the start of the selection, or of what is typed next.
+function currentStyle() {
+  const s = getSelection();
+  if (!s.rangeCount || !editor.contains(s.anchorNode)) return base;
+  if (nextSize && (s.anchorNode !== nextSize.node || s.anchorOffset !== nextSize.offset)) nextSize = null;
+  const r = s.getRangeAt(0);
+  let at = r.startContainer;
+  if (!s.isCollapsed) {
+    // The first text selected, which can come after where the selection starts.
+    const texts = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+    for (let t = texts.nextNode(); t; t = texts.nextNode()) {
+      if (r.intersectsNode(t) && !(t === r.startContainer && r.startOffset === t.length)) { at = t; break; }
+    }
+  }
+  const look = getComputedStyle(at.nodeType === Node.TEXT_NODE ? at.parentNode : at);
+  const font = s.isCollapsed ? document.queryCommandValue('fontName') : look.fontFamily;
+  return { font: fontNamed(font) || fontNamed(look.fontFamily) || base.font, size: nextSize?.size || sizeOf(look.fontSize) || base.size };
+}
+
+const SIZES = [10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 60, 72];
+let menuOpen = null; // 'font', 'size' or null
+function toggleMenu(kind) {
+  menuOpen = menuOpen === kind ? null : kind;
+  const now = currentStyle(), menu = $('m-menu');
+  const items = menuOpen === 'font' ? S.fonts.map((f) => f.name)
+    : [...new Set([...SIZES, now.size])].sort((a, b) => a - b);
+  menu.replaceChildren(...items.map((v) => {
+    const b = document.createElement('button');
+    b.textContent = v;
+    if (menuOpen === 'font') b.style.fontFamily = stackOf(v);
+    b.classList.toggle('on', v === now[menuOpen]);
+    b.onclick = () => { const apply = menuOpen === 'font' ? applyFont : applySize; closeMenu(); apply(v); };
+    return b;
+  }));
+  menu.hidden = !menuOpen;
+  placeMathBar();
+}
+function closeMenu() { menuOpen = null; $('m-menu').hidden = true; }
+$('m-font').onclick = () => toggleMenu('font');
+$('m-size').onclick = () => toggleMenu('size');
+
+function updateMarkButtons() {
+  if (editor.hidden) return;
+  const now = currentStyle();
+  $('m-font').textContent = now.font; $('m-font').style.fontFamily = stackOf(now.font);
+  $('m-size').textContent = now.size;
+  for (const b of document.querySelectorAll('#mathbar [data-mark]')) b.classList.toggle('on', document.queryCommandState(b.dataset.mark));
+  const rows = pickedRows();
+  for (const b of document.querySelectorAll('#mathbar [data-align]')) {
+    b.classList.toggle('on', rows.length > 0 && rows.every((d) => (d.dataset.align || 'Center') === b.dataset.align));
+  }
+  for (const b of document.querySelectorAll('#mathbar [data-list]')) {
+    b.classList.toggle('on', rows.length > 0 && rows.every((d) => d.dataset.list === b.dataset.list));
+  }
+}
+for (const b of document.querySelectorAll('#mathbar [data-mark]')) b.onclick = () => toggleMark(b.dataset.mark);
+for (const b of document.querySelectorAll('#mathbar [data-list]')) b.onclick = () => toggleList(b.dataset.list);
+for (const b of document.querySelectorAll('#mathbar [data-align]')) b.onclick = () => setAlign(b.dataset.align);
+document.addEventListener('selectionchange', () => { if (editing) updateMarkButtons(); });
+
+function focusEditor(selectAll) {
+  editor.focus();
+  const s = getSelection();
+  s.selectAllChildren(editor);
+  if (!selectAll) s.collapseToEnd();
+}
+
+function placeEditor(sx, sy, fontSize, stack, bg) {
   editor.style.fontFamily = stack || stackOf('Open Sans');
   editor.style.fontSize = fontSize * view.k + 'px';
-  editor.style.fontWeight = bold ? 700 : 400;
-  editor.style.fontStyle = italic ? 'italic' : 'normal';
+  editor.style.background = bg ? bg.color : '';
+  editor.style.color = bg ? bg.text_color : '';
   editor.dataset.sx = sx; editor.dataset.sy = sy;
   sizeEditor(sx, sy);
+  updatePreview();
 }
 
 // Pans the view just enough to bring a node inside the usable window area.
@@ -477,27 +1200,34 @@ function startEdit(id, fresh, keepValue = false) {
   editing = { id, fresh };
   sel = id; render();
   const r = n.rect;
-  if (!keepValue) editor.value = n.text;
+  base = { font: n.font, size: n.font_size, k: view.k };
+  if (!keepValue) writeEditor(meta(id).lines);
   editor.hidden = false;
-  placeEditor(view.x + r.cx * view.k, view.y + r.cy * view.k, n.font_size, n.bold, n.italic, n.font_stack);
-  editor.focus();
-  if (!keepValue && !wasPending) editor.select();
+  // What it starts from, to tell at the end whether anything was changed.
+  if (!keepValue) editing.before = JSON.stringify(readEditor());
+  // A picture node has its text as a caption under the picture.
+  const ey = n.image ? n.text_baseline - n.font_size * 0.35 : r.cy;
+  placeEditor(view.x + r.cx * view.k, view.y + ey * view.k, n.font_size, n.font_stack, n.background);
+  if (!keepValue) focusEditor(!wasPending);
+  else if (document.activeElement !== editor) focusEditor(false);
+  updateMarkButtons();
 }
 
 // Opens the editor at once, before Rust has created the node, so no
 // keystrokes are lost during the round trip. `create` resolves to the state
 // that holds `new_id`.
 function startPendingEdit(create) {
-  const base = sel !== null && nodeById(sel) ? nodeById(sel).rect : { cx: 0, cy: 0, w: 0 };
-  const sx = view.x + (base.cx + (base.w / 2 + 90)) * view.k, sy = view.y + base.cy * view.k;
-  editor.value = '';
+  const from = sel !== null && nodeById(sel) ? nodeById(sel).rect : { cx: 0, cy: 0, w: 0 };
+  const sx = view.x + (from.cx + (from.w / 2 + 90)) * view.k, sy = view.y + from.cy * view.k;
+  base = { font: 'Open Sans', size: 20, k: view.k };
+  writeEditor([]);
   editor.hidden = false;
   const mine = { id: null, fresh: true, pending: true };
   editing = mine;
-  placeEditor(sx, sy, 20, false, false);
-  editor.focus();
+  placeEditor(sx, sy, 20);
+  focusEditor(false);
   mine.ready = Promise.resolve().then(create).then((st) => {
-    if (!st) { if (editing === mine) { editing = null; editor.hidden = true; } return null; }
+    if (!st) { if (editing === mine) { editing = null; editor.hidden = true; $('mathbar').hidden = true; } return null; }
     // If the editor was already closed (fast typist), do not reopen it.
     if (editing === mine) startEdit(st.new_id, true, true);
     return st.new_id;
@@ -505,52 +1235,106 @@ function startPendingEdit(create) {
   return mine.ready;
 }
 
+// The editor takes the size of its content; here it is only centred.
 function sizeEditor(sx, sy) {
-  const lines = editor.value.split('\n');
-  const longest = Math.max(4, ...lines.map((l) => l.length));
-  const fs = parseFloat(editor.style.fontSize);
-  const w = longest * fs * 0.62 + 24, h = lines.length * fs * 1.35 + 10;
-  editor.style.width = w + 'px'; editor.style.height = h + 'px';
-  editor.style.left = sx - w / 2 + 'px'; editor.style.top = sy - h / 2 + 'px';
+  editor.style.left = '0px';
+  const w = editor.offsetWidth, h = editor.offsetHeight;
+  editor.style.left = Math.max(10, Math.min(innerWidth - w - 10, sx - w / 2)) + 'px';
+  editor.style.top = sy - h / 2 + 'px';
 }
-editor.addEventListener('input', () => sizeEditor(+editor.dataset.sx, +editor.dataset.sy));
+function editorChanged() {
+  settleSizes();
+  // Deleting everything can take the last line away: there is always one.
+  if (!editor.querySelector(':scope > div')) {
+    writeEditor(readEditor());
+    focusEditor(false);
+  }
+  sizeEditor(+editor.dataset.sx, +editor.dataset.sy);
+  placeMathBar();
+  updateMarkButtons();
+  updatePreview();
+}
+editor.addEventListener('input', editorChanged);
+// Text comes in without the formatting it had elsewhere.
+editor.addEventListener('paste', (e) => {
+  e.preventDefault();
+  const rows = (e.clipboardData?.getData('text/plain') || '').replace(/\r/g, '').replace(/\n+$/, '').split('\n');
+  rows.forEach((row, i) => {
+    if (i) document.execCommand('insertParagraph');
+    if (row) document.execCommand('insertText', false, row);
+  });
+});
+editor.addEventListener('dragstart', (e) => e.preventDefault());
+editor.addEventListener('drop', (e) => e.preventDefault());
 
 // Closes the editor synchronously and returns what it held. Everything that
 // needs Rust happens afterwards in finishEdit, so typing can carry on at once.
 function closeEditor() {
-  const cur = editing, text = editor.value;
-  editing = null; editor.hidden = true; editor.value = '';
-  return { cur, text };
+  const cur = editing, lines = readEditor();
+  editing = null; editor.hidden = true; editor.replaceChildren();
+  $('mathbar').hidden = true; $('preview').hidden = true;
+  closeMenu(); nextSize = null;
+  return { cur, lines };
 }
 
-async function finishEdit({ cur, text }) {
+async function finishEdit({ cur, lines }) {
   if (!cur) return null;
   const id = cur.ready ? await cur.ready : cur.id;
   if (id == null) return null;
+  const text = textOf(lines);
   if (cur.fresh && text.trim() === '') { await act('undo'); sel = null; render(); return null; }
-  const n = nodeById(id);
-  if (n && n.text !== text) await act('set_text', { id, text }); else render();
+  if (nodeById(id) && JSON.stringify(lines) !== cur.before) {
+    await act('set_text', async () => ({ id, lines, formulas: await formulasOf(text) }));
+  } else render();
   return id;
 }
-const commitEdit = () => finishEdit(closeEditor());
+// The end of the last edit, for what must wait until the text is in the map.
+let finishing = Promise.resolve();
+function commitEdit() {
+  const done = finishEdit(closeEditor());
+  finishing = done.catch(() => {});
+  return done;
+}
 
-async function cancelEdit() {
+function cancelEdit() {
+  const done = dropEdit();
+  finishing = done.catch(() => {});
+  return done;
+}
+async function dropEdit() {
   const { cur } = closeEditor();
   if (!cur) return;
   const id = cur.ready ? await cur.ready : cur.id;
   if (cur.fresh && id != null) await act('undo'); else render();
 }
 
+// In a list Enter makes the next item, and on an empty item it ends the list.
+// Returns false where Enter has its usual meaning.
+function enterInList() {
+  const row = pickedRows()[0];
+  if (!row || row.dataset.list === 'None' || !row.dataset.list) return false;
+  if (row.textContent) document.execCommand('insertParagraph');
+  else { row.dataset.list = 'None'; editorChanged(); }
+  return true;
+}
+
+const MARK_KEYS = { b: 'bold', i: 'italic', u: 'underline' };
 editor.addEventListener('keydown', (e) => {
   e.stopPropagation();
-  if (e.key === 'Escape') { e.preventDefault(); cancelEdit(); }
-  else if (e.key === 'Enter' && !e.shiftKey) {
+  if (e.isComposing) return; // the key belongs to the input method
+  const mark = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && MARK_KEYS[e.key.toLowerCase()];
+  if (mark) { e.preventDefault(); toggleMark(mark); }
+  else if (fileKey(e)) return;
+  else if (e.key === 'Escape') { e.preventDefault(); if (menuOpen) { closeMenu(); placeMathBar(); } else cancelEdit(); }
+  else if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); document.execCommand('insertParagraph'); }
+  else if (e.key === 'Enter') {
     e.preventDefault();
+    if (enterInList()) return;
     const done = commitEdit();
     startPendingEdit(async () => {
       const id = await done;
       if (id == null) return null;
-      return id === S.root ? act('add_child', { parent: id, text: '' }) : act('add_sibling', { id, text: '' });
+      return isCentral(id) ? act('add_child', { parent: id, text: '' }) : act('add_sibling', { id, text: '' });
     });
   } else if (e.key === 'Tab') {
     e.preventDefault();
@@ -566,8 +1350,22 @@ editor.addEventListener('blur', () => { if (editing && !editing.pending) commitE
 function addChild(parent) {
   return startPendingEdit(() => act('add_child', { parent, text: '' }));
 }
+const isCentral = (id) => !!nodeById(id)?.central;
+
+// Starts another central idea: a new tree on the same map, with its own colour.
+// Pending, like a new branch: Esc or an empty name removes it again.
+async function addCentralIdea() {
+  const st = await act('add_central_idea', { text: 'Central idea' });
+  if (!st) return;
+  const r = nodeById(st.new_id).rect;
+  view.x = innerWidth / 2 - r.cx * view.k;
+  view.y = innerHeight / 2 - r.cy * view.k;
+  applyView();
+  startEdit(st.new_id, true);
+}
+
 function addSibling(id) {
-  if (id === S.root) return addChild(id);
+  if (isCentral(id)) return addChild(id);
   return startPendingEdit(() => act('add_sibling', { id, text: '' }));
 }
 
@@ -580,13 +1378,16 @@ function download(name, data, type) {
 }
 const safeName = () => (S.title || 'mindmap').replace(/[^\w ]+/g, '').trim().replace(/\s+/g, '_') || 'mindmap';
 
+// Resolves to false if the user chose no file.
 async function saveFile(name, data, filters, mime) {
   if (tauri) {
     const path = await tauri.dialog.save({ defaultPath: name, filters });
-    if (path) await tauri.core.invoke('write_file', { path, contents: data });
+    if (!path) return false;
+    await tauri.core.invoke('write_file', { path, contents: data });
   } else {
     download(name, data, mime);
   }
+  return true;
 }
 async function pickFile(filters, accept) {
   if (tauri) {
@@ -601,18 +1402,243 @@ async function pickFile(filters, accept) {
   });
 }
 
-async function doSave() {
+// Puts the text being typed in the map and waits for every command under way.
+async function settle() {
+  if (editing) commitEdit();
+  let seen;
+  do {
+    seen = queue;
+    await finishing;
+    await seen;
+  } while (seen !== queue);
+}
+
+// Asks something and resolves to the id of the button pressed. The first
+// button is the one Enter presses; Esc gives 'cancel'.
+let asking = false;
+function ask(title, hint, buttons) {
+  const box = $('ask');
+  $('ask-title').textContent = title;
+  $('ask-hint').textContent = hint;
+  asking = true;
+  return new Promise((resolve) => {
+    const done = (what) => { asking = false; resolve(what); };
+    $('ask-row').replaceChildren(...buttons.map(([id, label, tip]) => {
+      const b = document.createElement('button');
+      b.textContent = label; b.title = tip; b.dataset.answer = id;
+      // The buttons answer by themselves: the close event waits for the next
+      // frame, which a window in the background may not draw.
+      b.onclick = () => { done(id); box.onclose = null; box.close(); };
+      return b;
+    }));
+    box.oncancel = () => { box.onclose = null; done('cancel'); }; // Esc
+    box.onclose = () => done('cancel'); // closed in any other way
+    box.showModal();
+    $('ask-row').firstChild.focus();
+  });
+}
+const askUnsaved = () => ask('Save the changes to this map?', 'Without saving, the latest changes are lost.', [
+  ['save', 'Save', 'Save, then go on (Enter)'],
+  ['discard', "Don't save", 'Lose the changes and go on'],
+  ['cancel', 'Cancel', 'Go back to the map (Esc)'],
+]);
+const askConflict = () => ask(`${S.file.name} was changed by something else`, 'Overwriting loses those other changes.', [
+  ['as', 'Save as...', 'Keep both, in another file (Enter)'],
+  ['overwrite', 'Overwrite', 'Replace the file with this map'],
+  ['cancel', 'Cancel', 'Go back to the map (Esc)'],
+]);
+
+const MAP_FILTER = [{ name: 'Mindloom map', extensions: ['mindloom'] }];
+
+// Resolves to true only if the map was really written. With `as` it always
+// asks for the file.
+let saving = false;
+async function doSave(as = false) {
+  if (saving) return false;
+  saving = true;
+  try {
+    await settle();
+    if (!await (S.has_files ? saveHere(as) : saveDownload())) return false;
+    toast('Map saved', true);
+    return true;
+  } catch (e) {
+    toast(String(e.message || e));
+    return false;
+  } finally {
+    saving = false;
+  }
+}
+async function saveHere(as) {
+  if (as || !S.file) {
+    const path = await tauri.dialog.save({ defaultPath: S.file?.path || safeName() + '.mindloom', filters: MAP_FILTER });
+    return !!path && afterFile(await act('save_file', { path }));
+  }
+  const st = await act('save_file');
+  if (!st?.conflict) return afterFile(st);
+  const answer = await askConflict();
+  if (answer === 'as') return saveHere(true);
+  return answer === 'overwrite' && afterFile(await act('save_file', { overwrite: true }));
+}
+async function saveDownload() {
   const r = await call('save_json');
-  await saveFile(safeName() + '.mindloom', r.data, [{ name: 'Mindloom map', extensions: ['mindloom'] }], 'application/json');
+  await saveFile(safeName() + '.mindloom', r.data, MAP_FILTER, 'application/json');
+  return !!await act('mark_saved', { revision: r.revision });
+}
+function afterFile(st) {
+  refreshRecent();
+  return !!st;
+}
+
+// To be called before the map is replaced. Resolves to true if that may go on:
+// nothing to lose, saved, or given up by choice.
+let leaving = false;
+async function mayLeave() {
+  if (leaving) return false; // already asking
+  leaving = true;
+  try {
+    await settle();
+    if (!S.modified) return true;
+    if (asking) return false; // another question is on screen
+    const answer = await askUnsaved();
+    return answer === 'discard' || (answer === 'save' && await doSave());
+  } finally {
+    leaving = false;
+  }
+}
+
+async function replaceMap(cmd, args) {
+  const st = await act(cmd, args);
+  if (!st) return false; // unreadable file: the current map stays
+  sel = null; selLink = null; selFree = null;
+  render(); fit();
+  return true;
+}
+async function doNew() {
+  if (await mayLeave() && await replaceMap('new', { title: 'Central idea' })) startEdit(S.root, false);
 }
 async function doOpen() {
-  const json = await pickFile([{ name: 'Mindloom map', extensions: ['mindloom'] }], '.mindloom,.json');
-  if (json) { sel = null; await act('load_json', { json }); fit(); }
+  if (!await mayLeave()) return;
+  if (S.has_files) {
+    const path = await tauri.dialog.open({ multiple: false, filters: MAP_FILTER });
+    if (path) afterFile(await replaceMap('open_file', { path }));
+    return;
+  }
+  const json = await pickFile(MAP_FILTER, '.mindloom,.json');
+  if (json !== null) await replaceMap('load_json', { json });
 }
 async function doImport() {
+  if (!await mayLeave()) return;
   const xml = await pickFile([{ name: 'OPML', extensions: ['opml', 'xml'] }], '.opml,.xml');
-  if (xml) { sel = null; await act('import_opml', { xml }); fit(); }
+  if (xml !== null) await replaceMap('import_opml', { xml });
 }
+const reported = (p) => p.catch((e) => toast(String(e.message || e)));
+
+// The file keys, which work while editing too. Returns true if it was one.
+function fileKey(e) {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return false;
+  const k = e.key.toLowerCase();
+  const run = e.shiftKey ? { s: () => doSave(true) }[k] : { s: () => doSave(), o: doOpen, n: doNew }[k];
+  if (!run) return false;
+  e.preventDefault();
+  if (!e.repeat) reported(run());
+  return true;
+}
+
+// In a browser, leaving the page loses the map: let it ask.
+if (!tauri) addEventListener('beforeunload', (e) => {
+  const typed = editing && JSON.stringify(readEditor()) !== editing.before;
+  if (S?.modified || typed) { e.preventDefault(); e.returnValue = true; }
+});
+
+// Recent files, next to Open. The list is kept by Rust.
+async function refreshRecent() {
+  if (!S.has_files) return;
+  try {
+    const { files } = await call('recent_files');
+    const option = (text, value, title = '') => Object.assign(new Option(text, value), { title });
+    $('b-recent').replaceChildren(option('Recent...', ''),
+      ...files.map((f) => option(`${f.name}  (${f.folder})`, 'f' + f.path, f.path)),
+      ...(files.length ? [option('Clear this list', 'clear')] : []));
+  } catch (e) { /* only a convenience */ }
+}
+$('b-recent').onchange = (e) => {
+  const v = e.target.value;
+  e.target.value = '';
+  if (v === 'clear') reported(call('clear_recent').then(refreshRecent));
+  else if (v) reported(openRecent(v.slice(1)));
+};
+async function openRecent(path) {
+  if (await mayLeave()) afterFile(await replaceMap('open_file', { path }));
+}
+
+// ---------- Recovery ----------
+// Rust writes the copy only if something changed since the last one.
+let closing = false, copyFailed = false;
+async function updateRecovery() {
+  if (closing || !S?.has_files) return;
+  try {
+    let typed = {};
+    if (editing && editing.id != null) {
+      const lines = readEditor();
+      if (JSON.stringify(lines) !== editing.before) typed = { id: editing.id, lines };
+    }
+    await call('update_recovery', typed);
+    copyFailed = false;
+  } catch (e) {
+    if (!copyFailed) toast(String(e.message || e));
+    copyFailed = true; // said once, not every few seconds
+  }
+}
+
+// Offers what earlier runs left after a crash, one copy at a time.
+async function offerRecovery() {
+  const { copies } = await call('list_recovery');
+  for (const c of copies) {
+    const answer = await ask(`Recover "${c.name || 'Untitled'}"?`,
+      `Mindloom closed with unsaved changes. This copy is from ${new Date(c.time * 1000).toLocaleString()}.`, [
+        ['recover', 'Recover', 'Open the copy (Enter)'],
+        ['discard', 'Discard', 'Remove the copy for good'],
+        ['cancel', 'Later', 'Keep the copy and ask at the next start (Esc)'],
+      ]);
+    if (answer === 'discard') await call('discard_recovery', { copy: c.id });
+    else {
+      if (answer === 'recover') await replaceMap('recover', { copy: c.id });
+      return;
+    }
+  }
+}
+
+// ---------- Desktop window ----------
+async function startFiles() {
+  const win = tauri.window.getCurrentWindow();
+  await win.onCloseRequested(async (e) => {
+    e.preventDefault();
+    if (closing || !await mayLeave()) return;
+    closing = true;
+    try {
+      await call('drop_recovery');
+      await win.destroy();
+    } catch (x) {
+      closing = false;
+      toast(String(x.message || x));
+    }
+  });
+  refreshRecent();
+  $('b-recent').hidden = $('b-save-as').hidden = false;
+  addEventListener('focus', refreshRecent); // another window may have changed it
+  setInterval(updateRecovery, 2000);
+  addEventListener('visibilitychange', updateRecovery);
+  await offerRecovery();
+}
+let shownTitle = '';
+function showWindowTitle() {
+  const mark = S.modified ? '\u25cf ' : '';
+  const title = S.has_files ? `${mark}${S.file?.name || 'Untitled'} - Mindloom` : mark + 'Mindloom';
+  if (title === shownTitle) return;
+  document.title = shownTitle = title;
+  if (S.has_files) reported(tauri.window.getCurrentWindow().setTitle(title));
+}
+
 async function doExport(format) {
   const r = await call('export', { format });
   const info = {
@@ -624,15 +1650,20 @@ async function doExport(format) {
 }
 
 // ---------- Toolbar and keys ----------
-$('b-new').onclick = async () => { sel = null; await act('new', { title: 'Central idea' }); fit(); startEdit(S.root, false); };
-$('b-open').onclick = doOpen;
-$('b-save').onclick = () => doSave().catch((e) => toast(String(e)));
-$('b-import').onclick = doImport;
+$('b-new').onclick = () => reported(doNew());
+$('b-open').onclick = () => reported(doOpen());
+$('b-save').onclick = () => doSave();
+$('b-save-as').onclick = () => doSave(true);
+$('b-import').onclick = () => reported(doImport());
 $('b-undo').onclick = () => act('undo');
 $('b-redo').onclick = () => act('redo');
 $('b-child').onclick = () => addChild(sel ?? S.root);
 $('b-sibling').onclick = () => sel !== null && addSibling(sel);
-$('b-delete').onclick = () => sel !== null && act('delete', { id: sel });
+$('b-central').onclick = addCentralIdea;
+$('b-delete').onclick = () => {
+  if (selFree !== null) act('delete_free_image', { id: selFree });
+  else if (sel !== null) act('delete', { id: sel });
+};
 $('b-fold').onclick = () => sel !== null && act('toggle_collapse', { id: sel });
 $('b-link').onclick = startLink;
 $('b-clean').onclick = () => act('clean_up');
@@ -641,16 +1672,31 @@ $('b-dark').onclick = () => act('set_dark', { on: !S.scene.dark_mode });
 $('b-export').onchange = (e) => { const f = e.target.value; e.target.value = ''; if (f) doExport(f).catch((x) => toast(String(x))); };
 
 addEventListener('keydown', (e) => {
+  if (leaving || asking) return; // the question on screen has the keys
+  if (pendingPaste) {
+    const k = e.key.toLowerCase();
+    if (k === 'n') closePaste('node');
+    else if (k === 'f') closePaste('free');
+    else if (k === 'escape') closePaste(null);
+    else if (k !== 'enter' && k !== 'tab') return; // Enter and Tab act on the focused button
+    if (k !== 'tab' && k !== 'enter') e.preventDefault();
+    return;
+  }
   if (editing) return;
   const mod = e.ctrlKey || e.metaKey;
+  if (fileKey(e)) return;
   if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); act(e.shiftKey ? 'redo' : 'undo'); }
   else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); act('redo'); }
-  else if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); doSave(); }
-  else if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); doOpen(); }
-  else if (mod && e.key.toLowerCase() === 'n') { e.preventDefault(); $('b-new').click(); }
+  else if (mod && !e.altKey && !e.shiftKey && sel !== null && 'biu'.includes(e.key.toLowerCase())) {
+    e.preventDefault();
+    $({ b: 'f-bold', i: 'f-italic', u: 'f-underline' }[e.key.toLowerCase()]).click();
+  }
   else if (mod && e.key === '0') { e.preventDefault(); fit(); }
-  else if (e.key === 'Escape') { if (linkMode) setLinkMode(false); else { sel = null; selLink = null; render(); } }
+  else if (e.key === 'Escape') { if (linkMode) setLinkMode(false); else { sel = null; selLink = null; selFree = null; render(); } }
+  else if (selFree !== null && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); act('delete_free_image', { id: selFree }); }
+  else if (!mod && !e.altKey && e.key.toLowerCase() === 'i') { e.preventDefault(); $(e.shiftKey ? 'b-img-free' : 'b-img-node').click(); }
   else if (selLink !== null && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); act('delete_link', { id: selLink }); }
+  else if (!mod && !e.altKey && e.key.toLowerCase() === 'c') { e.preventDefault(); addCentralIdea(); }
   else if (sel === null) return;
   else if (e.key === 'l' || e.key === 'L') { e.preventDefault(); startLink(); }
   else if (e.key === 'Tab') { e.preventDefault(); addChild(sel); }
@@ -661,4 +1707,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('resize', () => applyView());
 
-(async () => { S = await call('state'); render(); fit(); })();
+(async () => {
+  await act('state'); fit();
+  if (S.has_files) await reported(startFiles());
+})();

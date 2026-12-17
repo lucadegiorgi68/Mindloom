@@ -1,0 +1,64 @@
+# Mindloom: documento di passaggio
+
+Sta in `docs/HANDOFF.md`, insieme a `README.md` (il piano) e `docs/behaviour_spec.md` (la specifica). Aggiornato il 16 dicembre 2026.
+
+## Cos'è
+
+App di mind mapping organico in Rust per macOS e Windows. Progetto personale, clean room: il comportamento è descritto a parole nostre a partire da screenshot di riferimento e tutta la grafica (palette, cornici, icona, nome) è originale.
+
+Il tratto distintivo è il disegno organico: rami che si assottigliano dalla base alla punta, con leggere ondulazioni deterministiche, etichette su sottolineature che continuano il ramo, idea centrale in una cornice a pennarello il cui tratto supera il punto di partenza.
+
+## Decisioni già prese
+
+* Stack UI: Tauri 2 con canvas web (HTML, CSS e JS semplici).
+* Logica tutta in Rust, esposta tramite `Session::invoke`.
+* Ambito MVP: canvas mind map più export e import. Niente task board né whiteboard.
+* Nessuna AI e nessun cloud, solo file locali.
+* Nome e grafica originali, nessun branding di terzi.
+* Eccezione approvata il 13 dicembre 2026: librerie open source con licenza permissiva, font inclusi, sono ammesse (primo caso: MathJax con mhchem). Dal prodotto di riferimento non si copia mai nulla.
+* Uso personale, build non firmate.
+* Test su macOS e Windows affidati alla CI di GitHub, non alle macchine locali.
+* Priorità estetica: il look organico del disegno.
+* Repository GitHub `lucadegiorgi68/mindloom`, copia locale in `C:\Users\think\Documents\GitHub\Mindloom`.
+
+## Stato attuale
+
+Fatto:
+
+* Cornice centrale a pennarello, rami organici rastremati, etichette su sottolineatura.
+* Aggiunta figlio e fratello, modifica inline, trascinamento, cambio genitore, comprimi, undo e redo.
+* Colore per ramo principale, forme (testo, box, nuvola, fumetto, pennarello), grassetto, corsivo, dimensione.
+* Font per nodo, con sette font open source incorporati (licenza SIL Open Font); i nuovi rami ereditano il font del genitore e l'export SVG incorpora solo i font usati.
+* Collegamenti tra nodi: linea continua o tratteggiata, frecce (nessuna, fine, inizio, entrambe), colore, seguono i nodi, trascinamento per curvare e per riagganciare, export SVG.
+* Idee centrali multiple: albero proprio, colore proprio, trascinamento, collegamento, eliminazione, tutti gli export.
+* Modalità scura, auto layout, ripulisci, adatta alla vista, pan e zoom.
+* Salva e apri `.mindloom`, export SVG, Markdown, OPML, import OPML.
+* Immagini: come nodo (con didascalia) o libere sul canvas, ridimensionamento, incolla, trascina, salvataggio, export SVG.
+* Misura reale del testo con le larghezze dei font (`font_metrics.rs`, generato da `tools/font_metrics.html`).
+* Formule matematiche e reazioni chimiche: LaTeX tra `\(` e `\)` nel testo del nodo, resa con MathJax 3.2.2 e mhchem inclusi in locale, anteprima dal vivo con i pulsanti Formula e Reaction, SVG controllato in Rust e salvato nel file, export SVG, Markdown (`$...$`) e OPML. Le molecole strutturali sono fuori ambito.
+* Colore di sfondo del testo di un nodo: dalla barra formato, tinte tenui o colore libero, con opzione nessuno. Il testo diventa scuro o chiaro per restare leggibile.
+* Formattazione del testo: grassetto, corsivo, sottolineato e barrato anche su singole parole, elenchi puntati e numerati (un livello). Il testo resta semplice in `Node::text`; la formattazione sta accanto, in `spans` e `lists` (vedi `rich.rs`). Anche font e dimensione valgono sulle singole parole, e ogni riga ha il suo allineamento (`aligns`): sinistra, centro o destra. L'editor è un elemento `contenteditable` con un `div` per riga.
+* Sicurezza dei file: file corrente e "Salva con nome", segno e domanda sulle modifiche non salvate (anche alla chiusura della finestra), scrittura sicura, avviso se il file è cambiato altrove, copia di recupero e file recenti. Le revisioni stanno in `history.rs`, file e copie in `crates/mindmap_io/src/files.rs`, i comandi in `crates/mindmap_api/src/files.rs`. Funzionano solo con `Session::with_files`, usata dal guscio desktop: il dev server non tocca mai i file.
+
+Prossimo:
+
+* Stili di ramo oltre rastremato, punteggiato e dritto, più punti di controllo.
+* Note, spunte attività, etichette sui rami.
+* Temi, cursore spessore ramo, ombre, sfondo, auto focus.
+
+Più avanti: export PNG e PDF, template, cartelle.
+
+Non previsto per ora: task board, whiteboard, idee con AI, collaborazione.
+
+## Limiti noti
+
+* Esci dal Dock di macOS e lo spegnimento del computer non chiedono di salvare: la copia di recupero viene proposta al riavvio.
+* Le etichette sono misurate con le larghezze reali dei font incorporati. Restano stimati solo i caratteri che quei font non hanno (greco, ideogrammi, emoji).
+* Il guscio Tauri è scritto ma finora compilato solo in CI, non sulla macchina dove è stato creato.
+
+## Come riprendere
+
+1. Apri la cartella del progetto con Claude. `CLAUDE.md` viene letto da solo e importa piano, specifica e questo file.
+2. Esegui `cargo test` e controlla che i 150 test passino, oppure guarda la CI su GitHub.
+3. Avvia il dev server e apri la UI nel browser.
+4. Parti dal primo punto di "Prossimo", gli stili di ramo e i punti di controllo.
