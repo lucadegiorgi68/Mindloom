@@ -49,7 +49,8 @@ const TEXT_SLACK: f32 = 1.02;
 
 /// Size of the label of a node, without padding.
 fn label_size(n: &Node, block: Option<&Block>) -> (f32, f32) {
-    if let Some(b) = block {
+    // Without text a block is nothing at all, even if its line was aligned.
+    if let Some(b) = block.filter(|_| !n.text.is_empty()) {
         return (b.width * TEXT_SLACK, b.height);
     }
     let longest = n
@@ -127,8 +128,8 @@ fn content_size(map: &MindMap, n: &Node) -> (f32, f32) {
 }
 
 /// The part of a node its text has for itself: all of it, or what its icon and
-/// its signs leave. It is as high as the node would be without the icon, so a text is
-/// placed in it as in a node of its own.
+/// its signs leave. It is as high as the node would be without the icon, so a
+/// text is placed in it as in a node of its own.
 pub fn text_area(map: &MindMap, n: &Node, r: &Rect) -> Rect {
     if map.node_image_size(n.id).is_some() && n.text.is_empty() {
         return *r; // the signs are under the picture
