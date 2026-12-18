@@ -255,7 +255,7 @@ pub struct MindMap {
     #[serde(default)]
     pub layout: MapLayout,
     /// Size of plain text. Each node has its own size: this one is what new
-    /// nodes get, and `set_text_size` resizes them all. Older files lack it.
+    /// nodes get, and `set_text_size` gives it to them all. Older files lack it.
     #[serde(default = "default_text_size")]
     pub text_size: f32,
     /// Relations between nodes. Older files lack this.
@@ -330,13 +330,13 @@ impl MindMap {
     }
 
     /// Adds another central idea: a parentless node that starts its own tree,
-    /// framed like the first one but in its own colour.
+    /// framed like the first one and with text as large, but in its own colour.
     pub fn add_central_idea(&mut self, text: &str) -> NodeId {
         let id = self.next_id;
         self.next_id += 1;
         let mut n = Node::new(id, text, None, Side::Right);
         n.shape = Shape::Marker;
-        n.font_size = self.text_size * CENTRAL_SCALE;
+        n.font_size = self.nodes[&self.root].font_size;
         n.color = Some(CENTRAL_COLORS[self.extra_roots.len() % CENTRAL_COLORS.len()].to_string());
         self.nodes.insert(id, n);
         self.extra_roots.push(id);

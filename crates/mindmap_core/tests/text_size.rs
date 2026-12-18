@@ -24,51 +24,51 @@ fn sizes(m: &MindMap) -> Vec<f32> {
 }
 
 #[test]
-fn every_text_is_resized_in_proportion_also_in_folded_branches() {
+fn every_text_gets_the_same_size_also_in_folded_branches() {
     let mut m = MindMap::new("Root");
     let a = mixed(&mut m);
     m.add_child(a, "hidden").unwrap();
     m.nodes.get_mut(&a).unwrap().collapsed = true;
     assert_eq!(sizes(&m), [30.0, 20.0, 40.0, 20.0]);
     assert!(m.set_text_size(30.0));
-    assert_eq!(sizes(&m), [45.0, 30.0, 60.0, 30.0]);
+    assert_eq!(sizes(&m), [30.0, 30.0, 30.0]);
     assert!(!m.set_text_size(30.0), "the same size is no change");
 }
 
 #[test]
 fn new_nodes_get_the_size_of_the_map() {
     let mut m = MindMap::new("Root");
+    let before = m.add_central_idea("before");
+    assert_eq!(m.nodes[&before].font_size, 30.0);
     assert!(m.set_text_size(14.0));
     let a = m.add_child(1, "a").unwrap();
     let b = m.add_sibling(a, "b").unwrap();
     let c = m.add_central_idea("c");
-    assert_eq!([a, b, c].map(|i| m.nodes[&i].font_size), [14.0, 14.0, 21.0]);
+    assert_eq!([a, b, c].map(|i| m.nodes[&i].font_size), [14.0, 14.0, 14.0]);
 }
 
 #[test]
-fn it_stops_before_any_text_leaves_the_limits() {
+fn the_size_stays_within_the_limits() {
     let mut m = MindMap::new("Root");
-    assert_eq!(m.text_size_range(), (8.0, 53.0));
     mixed(&mut m);
     assert!(m.set_text_size(1000.0));
-    assert_eq!(m.text_size, 40.0);
-    assert_eq!(sizes(&m), [60.0, 40.0, 80.0]);
-    assert!(!m.set_text_size(42.0));
+    assert_eq!(sizes(&m), [80.0, 80.0]);
+    assert!(!m.set_text_size(82.0));
     assert!(m.set_text_size(0.0));
-    assert_eq!(sizes(&m), [12.0, 8.0, 16.0]);
+    assert_eq!((m.text_size, sizes(&m)), (8.0, vec![8.0, 8.0]));
     assert!(!m.set_text_size(f32::NAN));
 }
 
 #[test]
-fn many_changes_lose_no_proportion() {
+fn words_keep_the_rest_of_their_look() {
     let mut m = MindMap::new("Root");
     let a = mixed(&mut m);
-    m.nodes.get_mut(&a).unwrap().font_size = 17.0;
-    let before = sizes(&m);
-    for s in [22.0, 24.0, 26.0, 13.0, 11.0, 38.0, 9.0 + 2.0, 20.0] {
-        assert!(m.set_text_size(s));
-    }
-    assert_eq!(sizes(&m), before);
+    m.nodes.get_mut(&a).unwrap().spans[0].style.marks.bold = true;
+    // The size the map already has still levels the texts.
+    assert!(m.set_text_size(20.0));
+    assert_eq!(sizes(&m), [20.0, 20.0]);
+    let spans = &m.nodes[&a].spans;
+    assert!(spans.len() == 1 && spans[0].style.marks.bold);
 }
 
 #[test]

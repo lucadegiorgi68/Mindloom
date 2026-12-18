@@ -6,13 +6,13 @@ fn run(s: &mut Session, cmd: &str, args: Value) -> Value {
 }
 
 #[test]
-fn one_command_resizes_the_map_in_one_step() {
+fn one_command_gives_the_map_one_size_in_one_step() {
     let mut s = Session::new("Root");
     run(&mut s, "add_child", json!({"parent": 1, "text": "a"}));
     let start = s.doc.revision();
     let st = run(&mut s, "set_text_size", json!({"size": 30}));
-    assert_eq!(st["text_size"], json!({"size": 30.0, "least": 8.0, "most": 53.0}));
-    assert_eq!(st["nodes"][0]["font_size"], 45.0);
+    assert_eq!(st["text_size"], json!({"size": 30.0, "least": 8.0, "most": 80.0}));
+    assert_eq!(st["nodes"][0]["font_size"], 30.0);
     assert_eq!(st["nodes"][1]["font_size"], 30.0);
     let changed = s.doc.revision();
     run(&mut s, "set_text_size", json!({"size": 30}));
@@ -25,7 +25,7 @@ fn one_command_resizes_the_map_in_one_step() {
 }
 
 #[test]
-fn the_size_of_one_text_still_changes_alone() {
+fn one_text_changes_alone_until_the_map_is_resized() {
     let mut s = Session::new("Root");
     run(&mut s, "add_child", json!({"parent": 1, "text": "a"}));
     run(&mut s, "add_child", json!({"parent": 1, "text": "b"}));
@@ -33,7 +33,7 @@ fn the_size_of_one_text_still_changes_alone() {
     assert_eq!(st["text_size"]["size"], 20.0);
     assert_eq!(st["nodes"][2]["font_size"], 20.0);
     let st = run(&mut s, "set_text_size", json!({"size": 40}));
-    assert_eq!(st["nodes"][1]["font_size"], 60.0);
+    assert_eq!(st["nodes"][1]["font_size"], 40.0);
     assert_eq!(st["nodes"][2]["font_size"], 40.0);
 }
 
@@ -58,6 +58,6 @@ fn the_size_is_saved_and_older_files_open_as_they_were() {
     for broken in [None, Some(json!(0)), Some(json!(-5)), Some(json!(1e30))] {
         let st = run(&mut other, "load_json", json!({"json": with(broken)}));
         assert_eq!(st["text_size"]["size"], 20.0);
-        assert_eq!(st["nodes"][0]["font_size"], 45.0, "the texts are left alone");
+        assert_eq!(st["nodes"][0]["font_size"], 30.0, "the texts are left alone");
     }
 }

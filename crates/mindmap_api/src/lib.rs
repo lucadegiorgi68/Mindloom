@@ -10,7 +10,7 @@ mod width;
 pub use mindmap_io::files::write_file;
 
 use mindmap_core::content::{self, Formula, Segment};
-use mindmap_core::rich::{self, Align, Line, ListKind};
+use mindmap_core::rich::{self, Align, Line, ListKind, MAX_SIZE, MIN_SIZE};
 use mindmap_core::{build_scene, Document, LinkArrow, LinkStyle, MindMap, Shape};
 use serde_json::{json, Value};
 
@@ -88,7 +88,6 @@ impl Session {
     }
 
     fn state(&self) -> Value {
-        let (least, most) = self.doc.map.text_size_range();
         json!({
             "scene": build_scene(&self.doc.map),
             "can_undo": self.doc.can_undo(),
@@ -99,7 +98,7 @@ impl Session {
             "has_files": self.files.is_some(),
             "root": self.doc.map.root,
             "layout": self.doc.map.layout,
-            "text_size": { "size": self.doc.map.text_size, "least": least, "most": most },
+            "text_size": { "size": self.doc.map.text_size, "least": MIN_SIZE, "most": MAX_SIZE },
             "roots": self.doc.map.roots(),
             "missing_formulas": self.doc.map.missing_formulas().iter()
                 .map(formula_json).collect::<Vec<_>>(),

@@ -530,32 +530,32 @@ being edited, breaking words with hyphens, a width chosen for many nodes at
 once.
 
 ## Size of all the text (implemented)
-Goal: one command makes every text of the map larger or smaller, from the start
-of a map or at any later moment.
+Goal: one command gives every text of the map the same size, from the start of a
+map or at any later moment.
 
 The command
 * The toolbar has "Text size", with A-, a number and A+. It acts on the whole map,
   whatever is selected. Each press changes the number by 2, or less at the limit.
-* The number is the size of plain text. New maps start at 20; central ideas are
-  one and a half times as large.
+* The number goes from 8 to 80. At the limit the button that can go no further is
+  disabled.
+* New maps start at 20, with a central idea one and a half times as large until
+  the command is used.
 
 What changes
-* Every text is resized in proportion: nodes, central ideas, captions, words with
-  a size of their own, also in folded branches. From 20 to 30, a text at 40 goes
-  to 60.
+* Every text takes exactly the size of the number: nodes, central ideas, captions,
+  words with a size of their own, also in folded branches. Differences of size
+  are lost; the rest of the formatting stays.
 * Formulas, icons, signs and the width chosen with the handle follow the text.
   Pictures do not change, and moves by hand are kept.
-* Nodes and central ideas added later get the size of the map. Pasted branches
+* Nodes added later get the size of the map, and new central ideas that of the
+  first one. Pasted branches
   keep the sizes they were copied with.
 * Each press is one undo step.
 
 With the other commands on size
 * A- and A+ of the format bar and the size of the selected words work as before,
-  on that text only, and do not change the number. A text made larger by hand
-  stays larger than the others when the map is resized.
-* The command stops when the smallest text would go below 8 or the largest above
-  80, a new central idea included, so proportions are never lost. The button that
-  can go no further is disabled.
+  on that text only, and do not change the number. A size given this way holds
+  until the next use of the command, which makes all the texts equal again.
 
 Saving
 * The number is saved in the `.mindloom` file as an addition. Older files open as

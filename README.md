@@ -65,11 +65,12 @@ in the `.mindloom` file and drawn in the SVG export.
 
 ## Size of all the text
 
-Text size, in the toolbar, resizes every text of the map in proportion: A- and
-A+ change the size of plain text, 20 in a new map, by 2, and central ideas, larger
-words, formulas and icons follow. New nodes get the size of the map. Each press is
-one undo step. It stops when some text would go below 8 or above 80. The A- and A+
-of the format bar still change only the selected node.
+Text size, in the toolbar, gives every text of the map the same size: A- and A+
+change the number by 2, from 8 to 80, and all the texts take it, central ideas and
+larger words included. Formulas and icons follow, and new nodes get that size. Each
+press is one undo step. A new map starts with text at 20 and a larger central idea.
+The A- and A+ of the format bar still change only the selected node, until the next
+use of Text size.
 
 ## Files and recovery
 
