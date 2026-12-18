@@ -529,6 +529,43 @@ Out of scope: the width of a caption under a picture, a handle while the text is
 being edited, breaking words with hyphens, a width chosen for many nodes at
 once.
 
+## Size of all the text (implemented)
+Goal: one command makes every text of the map larger or smaller, from the start
+of a map or at any later moment.
+
+The command
+* The toolbar has "Text size", with A-, a number and A+. It acts on the whole map,
+  whatever is selected. Each press changes the number by 2, or less at the limit.
+* The number is the size of plain text. New maps start at 20; central ideas are
+  one and a half times as large.
+
+What changes
+* Every text is resized in proportion: nodes, central ideas, captions, words with
+  a size of their own, also in folded branches. From 20 to 30, a text at 40 goes
+  to 60.
+* Formulas, icons, signs and the width chosen with the handle follow the text.
+  Pictures do not change, and moves by hand are kept.
+* Nodes and central ideas added later get the size of the map. Pasted branches
+  keep the sizes they were copied with.
+* Each press is one undo step.
+
+With the other commands on size
+* A- and A+ of the format bar and the size of the selected words work as before,
+  on that text only, and do not change the number. A text made larger by hand
+  stays larger than the others when the map is resized.
+* The command stops when the smallest text would go below 8 or the largest above
+  80, a new central idea included, so proportions are never lost. The button that
+  can go no further is disabled.
+
+Saving
+* The number is saved in the `.mindloom` file as an addition. Older files open as
+  before, with 20. An older version of the app shows the right sizes, but loses
+  the number if it saves.
+* Exports show the sizes as they are on screen.
+
+Out of scope: one font for the whole map, a size remembered for the next maps,
+typing the number.
+
 ## Display options
 View (mind map, task board, whiteboard), dyslexia mode, large controls, map
 theme, auto layout, control points, auto focus (off, on, on plus), branch
@@ -563,6 +600,7 @@ duplicate, delete.
 | Notes and web links on nodes | done |
 | Search in texts, notes and addresses | done |
 | Width of the text chosen with a handle, lines that break by themselves | done |
+| Size of all the text, with one command | done |
 | Task check marks, branch labels | next |
 | Themes, branch thickness slider, shadows, background, auto focus | next |
 | PNG and PDF export, templates, folders | later |

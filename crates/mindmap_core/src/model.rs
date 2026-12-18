@@ -3,6 +3,7 @@ use crate::curve::Bend;
 use crate::formula::FormulaRender;
 use crate::icons::{Fill, NodeIcon};
 use crate::rich::{Align, ListKind, Span};
+use crate::text_size::{default_text_size, CENTRAL_SCALE, DEFAULT_TEXT_SIZE};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -232,7 +233,7 @@ impl Node {
             lists: vec![],
             aligns: vec![],
             background: None,
-            font_size: 20.0,
+            font_size: DEFAULT_TEXT_SIZE,
             font: default_font(),
             image: None,
             fill: Fill::None,
@@ -253,6 +254,10 @@ pub struct MindMap {
     pub auto_layout: bool,
     #[serde(default)]
     pub layout: MapLayout,
+    /// Size of plain text. Each node has its own size: this one is what new
+    /// nodes get, and `set_text_size` resizes them all. Older files lack it.
+    #[serde(default = "default_text_size")]
+    pub text_size: f32,
     /// Relations between nodes. Older files lack this.
     #[serde(default)]
     pub links: Vec<Link>,
@@ -288,7 +293,7 @@ impl MindMap {
     pub fn new(title: &str) -> Self {
         let mut root = Node::new(1, title, None, Side::Right);
         root.shape = Shape::Marker;
-        root.font_size = 30.0;
+        root.font_size = DEFAULT_TEXT_SIZE * CENTRAL_SCALE;
         root.color = Some("#00b4f0".into());
         let mut nodes = BTreeMap::new();
         nodes.insert(1, root);
@@ -299,6 +304,7 @@ impl MindMap {
             dark_mode: false,
             auto_layout: true,
             layout: MapLayout::Radial,
+            text_size: DEFAULT_TEXT_SIZE,
             links: vec![],
             extra_roots: vec![],
             assets: BTreeMap::new(),
@@ -330,7 +336,7 @@ impl MindMap {
         self.next_id += 1;
         let mut n = Node::new(id, text, None, Side::Right);
         n.shape = Shape::Marker;
-        n.font_size = 30.0;
+        n.font_size = self.text_size * CENTRAL_SCALE;
         n.color = Some(CENTRAL_COLORS[self.extra_roots.len() % CENTRAL_COLORS.len()].to_string());
         self.nodes.insert(id, n);
         self.extra_roots.push(id);
@@ -385,6 +391,7 @@ impl MindMap {
         let id = self.next_id;
         self.next_id += 1;
         let mut n = Node::new(id, text, Some(parent), side);
+        n.font_size = self.text_size;
         // New branches inherit their parent's typeface and line.
         n.font = self.nodes[&parent].font.clone();
         n.branch_style = self.nodes[&parent].branch_style;

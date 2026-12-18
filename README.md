@@ -63,6 +63,14 @@ automatic width back. The width is a limit, so a shorter text stays narrow, and
 it follows the size of the text. Each drag is one undo step; the width is saved
 in the `.mindloom` file and drawn in the SVG export.
 
+## Size of all the text
+
+Text size, in the toolbar, resizes every text of the map in proportion: A- and
+A+ change the size of plain text, 20 in a new map, by 2, and central ideas, larger
+words, formulas and icons follow. New nodes get the size of the map. Each press is
+one undo step. It stops when some text would go below 8 or above 80. The A- and A+
+of the format bar still change only the selected node.
+
 ## Files and recovery
 
 Save writes to the file the map came from; Save as (Ctrl or Cmd with Shift and
@@ -107,7 +115,7 @@ system font; outside the formula they use the font of the node.
 ## Develop
 
 ```
-cargo test                                              # 228 tests
+cargo test                                              # 236 tests
 cargo run -p mindmap_api --example dev_server           # UI at http://127.0.0.1:5173
 cargo run -p mindmap_io --example sample -- out.svg     # render a sample map
 ```

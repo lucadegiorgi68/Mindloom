@@ -50,6 +50,7 @@ pub fn from_json(s: &str) -> Result<MindMap, String> {
     let mut map = env.map;
     map.ensure_asset_keys();
     map.check_formulas();
+    map.check_text_size();
     Ok(map)
 }
 

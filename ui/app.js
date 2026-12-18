@@ -72,6 +72,9 @@ const lineOf = (pts) => pts.map((p, i) => (i ? 'L' : 'M') + p.x.toFixed(1) + ' '
 const nodeById = (id) => S.scene.nodes.find((n) => n.id === id);
 const meta = (id) => S.nodes.find((n) => n.id === id);
 
+// Sizes are shown, and read from the editor, to one decimal.
+const tidySize = (s) => Math.round(s * 10) / 10;
+
 function applyView() {
   world.setAttribute('transform', `translate(${view.x} ${view.y}) scale(${view.k})`);
   placeWidthHandles();
@@ -81,6 +84,12 @@ function render() {
   document.body.classList.toggle('dark', S.scene.dark_mode);
   $('b-dark').classList.toggle('on', S.scene.dark_mode);
   $('b-layout').classList.toggle('on', S.layout === 'Radial');
+  const { size, least, most } = S.text_size;
+  $('t-size').textContent = tidySize(size);
+  $('t-smaller').disabled = size <= least;
+  $('t-bigger').disabled = size >= most;
+  $('t-smaller').title = size <= least ? 'Some text is already as small as it can be' : 'Smaller text in the whole map';
+  $('t-bigger').title = size >= most ? 'Some text is already as large as it can be' : 'Larger text in the whole map';
   $('b-undo').disabled = !S.can_undo;
   $('b-redo').disabled = !S.can_redo;
   $('title').textContent = (S.modified ? '\u25cf ' : '') + S.title;
@@ -1598,7 +1607,7 @@ function fontNamed(css) {
   return S.fonts.find((f) => f.name.toLowerCase() === first)?.name || null;
 }
 // Null for what is not a size in pixels, like the keyword of a size on its way.
-const sizeOf = (css) => (/^[\d.]+px$/.test(css) ? Math.round(parseFloat(css) / base.k * 10) / 10 : null);
+const sizeOf = (css) => (/^[\d.]+px$/.test(css) ? tidySize(parseFloat(css) / base.k) : null);
 
 function writeEditor(lines) {
   editor.replaceChildren(...(lines.length ? lines : [{ list: 'None', parts: [] }]).map((l) => {
@@ -1825,7 +1834,7 @@ function startEdit(id, fresh, keepValue = false) {
   editing = { id, fresh };
   sel = id; render();
   const r = n.rect;
-  base = { font: n.font, size: n.font_size, k: view.k };
+  base = { font: n.font, size: tidySize(n.font_size), k: view.k };
   if (!keepValue) writeEditor(meta(id).lines);
   editor.hidden = false;
   // What it starts from, to tell at the end whether anything was changed.
@@ -1854,12 +1863,12 @@ function startEdit(id, fresh, keepValue = false) {
 function startPendingEdit(create) {
   const from = sel !== null && nodeById(sel) ? nodeById(sel).rect : { cx: 0, cy: 0, w: 0 };
   const sx = view.x + (from.cx + (from.w / 2 + 90)) * view.k, sy = view.y + from.cy * view.k;
-  base = { font: 'Open Sans', size: 20, k: view.k };
+  base = { font: 'Open Sans', size: S.text_size.size, k: view.k };
   writeEditor([]);
   editor.hidden = false;
   const mine = { id: null, fresh: true, pending: true };
   editing = mine;
-  placeEditor(sx, sy, 20);
+  placeEditor(sx, sy, base.size);
   focusEditor(false);
   mine.ready = Promise.resolve().then(create).then((st) => {
     if (!st) { if (editing === mine) { editing = null; editor.hidden = true; $('mathbar').hidden = true; } return null; }
@@ -2325,6 +2334,9 @@ $('b-link').onclick = startLink;
 $('b-clean').onclick = () => act('clean_up');
 $('b-fit').onclick = fit;
 $('b-layout').onclick = () => act('set_layout', { layout: S.layout === 'Radial' ? 'Columns' : 'Radial' });
+// The size is read when the command runs, so quick clicks add up.
+$('t-smaller').onclick = () => act('set_text_size', () => ({ size: S.text_size.size - 2 }));
+$('t-bigger').onclick = () => act('set_text_size', () => ({ size: S.text_size.size + 2 }));
 $('b-dark').onclick = () => act('set_dark', { on: !S.scene.dark_mode });
 $('b-export').onchange = (e) => { const f = e.target.value; e.target.value = ''; if (f) doExport(f).catch((x) => toast(String(x))); };
 
