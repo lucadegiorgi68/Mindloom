@@ -1303,6 +1303,35 @@ function fit() {
   applyView();
 }
 
+// After a change of the window size the central idea goes to the middle of the
+// window, with the same zoom. With several, it is the one nearest to the middle
+// of the window as it was.
+let windowSize = { w: innerWidth, h: innerHeight };
+function centreCentralIdea() {
+  const was = windowSize;
+  if (!innerWidth || !innerHeight) return; // minimised
+  windowSize = { w: innerWidth, h: innerHeight };
+  if (!S || (was.w === innerWidth && was.h === innerHeight)) return;
+  const mid = toWorld(was.w / 2, was.h / 2);
+  const far = (n) => Math.hypot(n.rect.cx - mid.x, n.rect.cy - mid.y);
+  const ideas = S.scene.nodes.filter((n) => n.central);
+  if (!ideas.length) return;
+  const { rect } = ideas.reduce((a, b) => (far(b) < far(a) ? b : a));
+  const { x, y } = view;
+  view.x = innerWidth / 2 - rect.cx * view.k;
+  view.y = innerHeight / 2 - rect.cy * view.k;
+  applyView();
+  if (!editing) return;
+  // The text being typed stays in sight, and its editor moves with the map.
+  if (editing.id !== null) ensureVisible(editing.id);
+  const at = editor.dataset, dx = view.x - x, dy = view.y - y;
+  if (at.beside) at.beside = +at.beside + dx;
+  if (at.below) at.below = +at.below + dy;
+  at.sx = +at.sx + dx; at.sy = +at.sy + dy;
+  sizeEditor(+at.sx, +at.sy);
+  placeMathBar();
+}
+
 // ---------- Pointer interaction ----------
 const svg = $('canvas');
 let drag = null;
@@ -2355,7 +2384,7 @@ function onKey(e) {
   else if (e.key === ' ') { e.preventDefault(); act('toggle_collapse', { id: sel }); }
 }
 addEventListener('keydown', onKey);
-addEventListener('resize', () => applyView());
+addEventListener('resize', centreCentralIdea);
 
 (async () => {
   await act('state'); fit();
