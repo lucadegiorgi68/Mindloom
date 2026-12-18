@@ -29,6 +29,9 @@ Nothing is ever copied from Ayoa.
   auto inherit (new items copy the style of the previous one).
 * Branches are organic: thick at the parent, tapering toward the tip, with
   control points to bend them by hand.
+* When the size of the window changes, the central idea goes to the middle of the
+  window, without changing zoom. With several central ideas it is the one nearest
+  to the middle. A text being edited stays in sight. It is not a change to the map.
 * Branches can carry a small task check mark and a label that follows the curve.
 
 ## Text background colour (implemented)
