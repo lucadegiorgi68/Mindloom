@@ -88,8 +88,8 @@ function render() {
   $('t-size').textContent = tidySize(size);
   $('t-smaller').disabled = size <= least;
   $('t-bigger').disabled = size >= most;
-  $('t-smaller').title = size <= least ? 'Some text is already as small as it can be' : 'Smaller text in the whole map';
-  $('t-bigger').title = size >= most ? 'Some text is already as large as it can be' : 'Larger text in the whole map';
+  $('t-smaller').title = size <= least ? 'The text is already as small as it can be' : 'Smaller: all the text of the map gets the same size';
+  $('t-bigger').title = size >= most ? 'The text is already as large as it can be' : 'Larger: all the text of the map gets the same size';
   $('b-undo').disabled = !S.can_undo;
   $('b-redo').disabled = !S.can_redo;
   $('title').textContent = (S.modified ? '\u25cf ' : '') + S.title;
