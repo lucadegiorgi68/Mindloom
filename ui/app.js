@@ -1137,9 +1137,14 @@ function drawWidthHandles() {
   const n = widthNode();
   if (!n || editing) return;
   const r = n.wrap.rect, h = Math.min(30, Math.max(14, r.h * 0.6));
+  // The bar sits just outside the text; around it a wider area, about 24
+  // pixels on the screen, takes the pointer, so the node is not grabbed instead.
+  const grip = 24 / view.k;
   for (const d of n.central ? [-1, 1] : [n.side === 'Left' ? -1 : 1]) {
-    el('rect', { class: 'wh', x: r.cx + d * r.w / 2 - 3, y: r.cy - h / 2, width: 6, height: h, rx: 3,
-      'data-wh': d }, world);
+    const x = r.cx + d * (r.w / 2 + 4), g = el('g', { class: 'wh', 'data-wh': d }, world);
+    el('rect', { class: 'grip', x: x - grip / 2, y: r.cy - Math.max(h, grip) / 2, width: grip,
+      height: Math.max(h, grip) }, g);
+    el('rect', { class: 'bar', x: x - 3, y: r.cy - h / 2, width: 6, height: h, rx: 3 }, g);
   }
 }
 // While the handle moves, Rust lays the map out again at that width without
@@ -1321,7 +1326,7 @@ svg.addEventListener('pointerdown', (e) => {
     }
     lastDown = { id: key, t: now };
     drag = { kind: 'width', id: sel, wrap: wn.wrap, dir: Number(wh.getAttribute('data-wh')), central: wn.central,
-      base: S, moved: false, sx: e.clientX, sy: e.clientY };
+      base: S, moved: false, sx: e.clientX, sy: e.clientY, x0: toWorld(e.clientX, 0).x };
     return;
   }
   const bd = e.target.closest('[data-bd]');
@@ -1399,8 +1404,8 @@ svg.addEventListener('pointermove', (e) => {
     if (Math.abs(dx) > 2) drag.moved = true;
     if (!drag.moved) return;
     // The edge on the side of the branch stays; a central idea narrows from both.
-    const r = drag.wrap.rect, x = toWorld(e.clientX, 0).x;
-    const w = drag.central ? 2 * drag.dir * (x - r.cx) : drag.dir * (x - (r.cx - drag.dir * r.w / 2));
+    const moved = drag.dir * (toWorld(e.clientX, 0).x - drag.x0);
+    const w = drag.wrap.rect.w + (drag.central ? 2 : 1) * moved;
     drag.width = Math.min(drag.wrap.most, Math.max(drag.wrap.least, w));
     previewWidth(drag);
     return;
