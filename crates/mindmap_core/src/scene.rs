@@ -1,11 +1,12 @@
 //! A Scene is everything the renderer needs, already laid out and shaped.
 //! The frontend (or the SVG exporter) only draws it.
-use crate::content::Run;
+use crate::content::{self, Run};
 use crate::curve::branch_curve;
 use crate::geom::{Pt, Rect};
 use crate::icons::{self, Fill};
 use crate::layout::{
     icon_rect, image_pad, label_rect, layout, place_runs, sign_rects, text_area, text_baseline,
+    text_rect, TEXT_SLACK,
 };
 use crate::links::link_geometry;
 use crate::model::{BranchStyle, LinkArrow, LinkStyle, MindMap, NodeId, Shape, Side, LINK_GREY};
@@ -62,6 +63,22 @@ pub struct SceneNode {
     /// drawn instead of `text`.
     #[serde(default)]
     pub runs: Vec<Run>,
+    /// The handle for the width of the text. None for a caption and without
+    /// text.
+    #[serde(default)]
+    pub wrap: Option<SceneWrap>,
+}
+
+/// The text of a node as it is seen, and how wide it can be made, in units of
+/// the canvas.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SceneWrap {
+    pub rect: Rect,
+    /// Narrowest it can be, and widest: on lines that never break.
+    pub least: f32,
+    pub most: f32,
+    /// The largest width chosen by hand, if any. The text can be narrower.
+    pub limit: Option<f32>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -356,6 +373,15 @@ pub fn build_scene(map: &MindMap) -> Scene {
             icon,
             signs,
             runs: place_runs(map, n, &area),
+            wrap: text_rect(map, n, &area).map(|rect| {
+                let (least, most) = content::text_widths(map, n);
+                SceneWrap {
+                    rect,
+                    least: least * TEXT_SLACK,
+                    most: most * TEXT_SLACK,
+                    limit: content::wrap_limit(map, n).map(|l| l * TEXT_SLACK),
+                }
+            }),
         });
         if n.collapsed {
             return;

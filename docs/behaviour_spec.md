@@ -479,6 +479,53 @@ hiding the rest of the map.
 
 The `.mindloom` format does not change.
 
+## Width of the text (implemented)
+Goal: a long text can be made narrower and taller, so it reads as a block and
+does not stretch the map sideways.
+
+The handle
+* With a node selected, a small handle shows at the middle of the edge of its
+  text, on the side away from its branch: on the right for nodes of the right
+  side, on the left for those of the left side. A central idea has two, one per
+  side, and its text narrows from both. The end of the branch stays where it is.
+* Dragging the handle towards the text makes it narrower: the lines break
+  between words and the node grows taller. Dragging it back makes it wider, up
+  to the width of the longest line, and no further.
+* It can go down to a column of single characters, or to the width of the widest
+  formula.
+* A text that cannot be made narrower, such as a single character, has no handle.
+* When the edge of the text is out of the window, the handle waits at the edge
+  of the window, so a long text can always be reached.
+* While dragging, the map shows the result. One drag is one undo step.
+* A double click on the handle gives the text its automatic width back.
+* Nodes with a picture and nodes without text have no handle.
+
+A largest width, not a fixed one
+* The width chosen is a limit: a shorter text stays as narrow as it is, and one
+  that grows longer breaks by itself. Each line chosen by hand with Shift+Enter
+  still begins a line.
+* The limit follows the size of the text: with A+ and A- the block keeps its
+  shape.
+* Lines break between words. Only a word wider than the limit is broken inside,
+  as in the editor. A formula always stays whole.
+* In a list, the following lines of an item start where its text starts, not
+  under the bullet or the number.
+* Each line made this way is aligned like the line it comes from.
+* Frame, fill, background of the text, icon, signs and underline follow the
+  block, and the layout makes room.
+
+Saving and export
+* The limit is saved in the `.mindloom` file as an addition. Older files open as
+  before; an older version of the app ignores the limit, and loses it if it
+  saves.
+* Copy, cut, paste and duplicate keep it. New nodes have none.
+* SVG draws the lines as they are on screen. Markdown, OPML, search and the
+  plain text of a copied branch do not change: the breaks are only drawn.
+
+Out of scope: the width of a caption under a picture, a handle while the text is
+being edited, breaking words with hyphens, a width chosen for many nodes at
+once.
+
 ## Display options
 View (mind map, task board, whiteboard), dyslexia mode, large controls, map
 theme, auto layout, control points, auto focus (off, on, on plus), branch
@@ -512,6 +559,7 @@ duplicate, delete.
 | Other branch styles: dashed, wavy, zigzag, arrow | later |
 | Notes and web links on nodes | done |
 | Search in texts, notes and addresses | done |
+| Width of the text chosen with a handle, lines that break by themselves | done |
 | Task check marks, branch labels | next |
 | Themes, branch thickness slider, shadows, background, auto focus | next |
 | PNG and PDF export, templates, folders | later |

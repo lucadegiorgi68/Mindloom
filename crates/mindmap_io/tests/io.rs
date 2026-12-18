@@ -481,3 +481,29 @@ fn svg_links_only_addresses_that_can_be_opened() {
     assert!(!to_svg(&odd).contains("<a "));
     assert!(!to_markdown(&odd).contains("javascript"));
 }
+
+#[test]
+fn the_width_of_a_text_is_saved_and_drawn_in_the_svg() {
+    let mut m = MindMap::new("Root");
+    let text = "the quick brown fox jumps over the lazy dog";
+    let id = m.add_child(1, text).unwrap();
+    // Files without a chosen width stay as they were.
+    assert!(!to_json(&m).contains("\"wrap\""));
+    assert!(to_svg(&m).contains(text));
+    let most = mindmap_core::build_scene(&m)
+        .nodes
+        .iter()
+        .find(|n| n.id == id)
+        .unwrap()
+        .wrap
+        .clone()
+        .unwrap()
+        .most;
+    assert!(m.set_text_width(id, Some(most / 2.0)));
+    let back = from_json(&to_json(&m)).unwrap();
+    assert_eq!(back.nodes[&id].wrap, m.nodes[&id].wrap);
+    // The SVG has the lines as they are on the canvas.
+    let svg = to_svg(&back);
+    assert!(!svg.contains(text));
+    assert!(svg.contains("the quick"));
+}

@@ -171,6 +171,11 @@ body.dark .lh:not(.lh-bend) { fill: #1c1f26; }
 .bd { fill: var(--accent); stroke: #fff; stroke-width: 2.5; cursor: move; pointer-events: all; }
 .bd:hover { stroke-width: 4; }
 .ih.nwse { cursor: nwse-resize; }
+.wh { cursor: ew-resize; }
+.wh .grip { fill: transparent; pointer-events: all; }
+.wh .bar { fill: #fff; stroke: var(--accent); stroke-width: 2; pointer-events: none; }
+.wh:hover .bar { stroke-width: 3.5; }
+body.dark .wh .bar { fill: #1c1f26; }
 .ih.nesw { cursor: nesw-resize; }
 body.dark .ih { fill: #1c1f26; }
 #imagebar { position: fixed; bottom: 46px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex;

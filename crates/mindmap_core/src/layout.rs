@@ -45,7 +45,7 @@ pub fn image_pad(framed: bool) -> f32 {
 }
 
 /// Headroom over the summed glyph widths, for kerning and rounding.
-const TEXT_SLACK: f32 = 1.02;
+pub const TEXT_SLACK: f32 = 1.02;
 
 /// Size of the label of a node, without padding.
 fn label_size(n: &Node, block: Option<&Block>) -> (f32, f32) {
@@ -261,6 +261,23 @@ pub fn label_rect(map: &MindMap, n: &Node, r: &Rect) -> Option<Rect> {
         // the node.
         w: (w + BACKGROUND_PAD_X * 2.0).min(r.w),
         h: bottom - top,
+    })
+}
+
+/// Where the text of a node is seen, as wide as it takes on the canvas, for
+/// the handle of its width. `r` is the area of the text. None for a caption,
+/// which follows its picture, and without text.
+pub fn text_rect(map: &MindMap, n: &Node, r: &Rect) -> Option<Rect> {
+    if map.node_image_size(n.id).is_some() {
+        return None;
+    }
+    let around = label_rect(map, n, r)?;
+    let w = label_size(n, content::block(map, n).as_ref()).0;
+    Some(Rect {
+        cx: r.cx,
+        cy: around.cy,
+        w,
+        h: around.h - BACKGROUND_PAD_Y * 2.0,
     })
 }
 
