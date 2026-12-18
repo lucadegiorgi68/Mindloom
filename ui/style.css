@@ -14,6 +14,9 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
 #toolbar > * { pointer-events: auto; }
 .group { display: flex; gap: 2px; padding: 4px; background: var(--bar); border: 1px solid var(--line);
   border-radius: 12px; box-shadow: var(--shadow); }
+#textsize { align-items: center; font-size: 13px; }
+#textsize span { padding-left: 8px; color: var(--muted); }
+#t-size { min-width: 20px; text-align: center; }
 button, select { font: inherit; font-size: 13px; color: var(--fg); background: transparent; border: 0;
   border-radius: 8px; padding: 6px 10px; cursor: pointer; }
 select { background: transparent; }

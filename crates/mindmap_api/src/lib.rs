@@ -88,6 +88,7 @@ impl Session {
     }
 
     fn state(&self) -> Value {
+        let (least, most) = self.doc.map.text_size_range();
         json!({
             "scene": build_scene(&self.doc.map),
             "can_undo": self.doc.can_undo(),
@@ -98,6 +99,7 @@ impl Session {
             "has_files": self.files.is_some(),
             "root": self.doc.map.root,
             "layout": self.doc.map.layout,
+            "text_size": { "size": self.doc.map.text_size, "least": least, "most": most },
             "roots": self.doc.map.roots(),
             "missing_formulas": self.doc.map.missing_formulas().iter()
                 .map(formula_json).collect::<Vec<_>>(),
@@ -515,6 +517,10 @@ impl Session {
             "clean_up" => {
                 // Drop everything done by hand, back to the automatic layout.
                 self.doc.edit(|m| m.clean_up().then_some(()));
+            }
+            "set_text_size" => {
+                let size = num(a, "size").ok_or("missing 'size'")?;
+                self.doc.edit(|m| m.set_text_size(size).then_some(()));
             }
             "set_dark" => {
                 let on = a.get("on").and_then(Value::as_bool).unwrap_or(false);

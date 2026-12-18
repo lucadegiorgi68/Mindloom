@@ -17,6 +17,7 @@ pub mod organic;
 pub mod rich;
 pub mod scene;
 pub mod search;
+pub mod text_size;
 pub mod width;
 
 pub use branches::Direction;
