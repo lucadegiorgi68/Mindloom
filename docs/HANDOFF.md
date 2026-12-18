@@ -64,6 +64,6 @@ Non previsto per ora: task board, whiteboard, idee con AI, collaborazione.
 ## Come riprendere
 
 1. Apri la cartella del progetto con Claude. `CLAUDE.md` viene letto da solo e importa piano, specifica e questo file.
-2. Esegui `cargo test` e controlla che i 223 test passino, oppure guarda la CI su GitHub.
+2. Esegui `cargo test` e controlla che i 228 test passino, oppure guarda la CI su GitHub.
 3. Avvia il dev server e apri la UI nel browser.
 4. Parti dal primo punto di "Prossimo".

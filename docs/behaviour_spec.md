@@ -491,7 +491,11 @@ The handle
 * Dragging the handle towards the text makes it narrower: the lines break
   between words and the node grows taller. Dragging it back makes it wider, up
   to the width of the longest line, and no further.
-* It cannot go below the widest word or formula of the text.
+* It can go down to a column of single characters, or to the width of the widest
+  formula.
+* A text that cannot be made narrower, such as a single character, has no handle.
+* When the edge of the text is out of the window, the handle waits at the edge
+  of the window, so a long text can always be reached.
 * While dragging, the map shows the result. One drag is one undo step.
 * A double click on the handle gives the text its automatic width back.
 * Nodes with a picture and nodes without text have no handle.
@@ -502,7 +506,8 @@ A largest width, not a fixed one
   still begins a line.
 * The limit follows the size of the text: with A+ and A- the block keeps its
   shape.
-* A word or formula wider than the limit stays whole, on a line of its own.
+* Lines break between words. Only a word wider than the limit is broken inside,
+  as in the editor. A formula always stays whole.
 * In a list, the following lines of an item start where its text starts, not
   under the bullet or the number.
 * Each line made this way is aligned like the line it comes from.

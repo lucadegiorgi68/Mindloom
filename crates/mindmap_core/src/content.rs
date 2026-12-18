@@ -248,13 +248,40 @@ pub fn block(map: &MindMap, n: &Node) -> Option<Block> {
 }
 
 /// How narrow the text of a node can be made, and how wide it is when its
-/// lines never break.
+/// lines never break. At the least width every line holds one character, or
+/// the widest formula.
 pub fn text_widths(map: &MindMap, n: &Node) -> (f32, f32) {
-    let (block, least) = measure(map, n, None);
+    let (block, indent) = measure(map, n, None);
+    let mut narrowest = f32::MAX;
+    let mut widest_whole = 0.0_f32;
+    let mut breaks = false;
+    for l in pieces(n) {
+        let shift = if l.list == ListKind::None { 0.0 } else { indent };
+        let parts: Vec<Atom> = atoms(map, n, &l)
+            .into_iter()
+            .filter(|a| !a.blank)
+            .flat_map(Atom::characters)
+            .collect();
+        breaks |= parts.len() > 1;
+        for a in &parts {
+            if a.whole {
+                widest_whole = widest_whole.max(a.width + shift);
+            } else {
+                narrowest = narrowest.min(a.width + shift);
+            }
+        }
+    }
+    let least = if !breaks {
+        block.width // nothing to break
+    } else if widest_whole > 0.0 {
+        widest_whole
+    } else {
+        narrowest
+    };
     (least.min(block.width), block.width)
 }
 
-/// Something that cannot be broken, or blanks, measured but not yet placed.
+/// A word, a formula or blanks, measured but not yet placed.
 struct Atom {
     /// What draws it, with x from its own start. Blanks have one too, so a
     /// stroke can run along them.
@@ -263,6 +290,8 @@ struct Atom {
     ascent: f32,
     descent: f32,
     blank: bool,
+    /// True for what is never broken: a formula, also when its source shows.
+    whole: bool,
     /// Which piece of the line it comes from.
     piece: usize,
 }
@@ -287,6 +316,7 @@ fn atoms(map: &MindMap, n: &Node, l: &PieceLine) -> Vec<Atom> {
             ascent,
             descent,
             blank,
+            whole: false,
             piece,
         };
         let text = match &p.segment {
@@ -308,11 +338,15 @@ fn atoms(map: &MindMap, n: &Node, l: &PieceLine) -> Vec<Atom> {
                                 key,
                             },
                             blank: false,
+                            whole: true,
                             piece,
                         });
                     }
                     // Its source is one word, whatever it holds.
-                    None => out.push(text_atom(&format!("\\({}\\)", f.tex), false)),
+                    None => out.push(Atom {
+                        whole: true,
+                        ..text_atom(&format!("\\({}\\)", f.tex), false)
+                    }),
                 }
                 continue;
             }
@@ -330,11 +364,97 @@ fn atoms(map: &MindMap, n: &Node, l: &PieceLine) -> Vec<Atom> {
     out
 }
 
-/// Splits atoms in lines no wider than `room`, between words only: blanks
-/// where a line breaks are dropped. Also gives the widest word.
-fn break_lines(atoms: Vec<Atom>, room: Option<f32>) -> (Vec<Vec<Atom>>, f32) {
-    let mut lines: Vec<Vec<Atom>> = vec![vec![]];
-    let (mut width, mut has_word, mut widest) = (0.0_f32, false, 0.0_f32);
+/// The lines of a label while they are being filled.
+struct Filling {
+    lines: Vec<Vec<Atom>>,
+    /// Width of the last line.
+    width: f32,
+}
+
+impl Filling {
+    fn push(&mut self, a: Atom) {
+        self.width += a.width;
+        self.lines.last_mut().expect("there is always a line").push(a);
+    }
+
+    fn next_line(&mut self) {
+        self.lines.push(vec![]);
+        self.width = 0.0;
+    }
+
+    /// Adds a word wider than a line, broken wherever a line is full. Each
+    /// line takes one character at least; a formula stays whole.
+    fn push_broken(&mut self, word: Vec<Atom>, room: f32) {
+        // Blanks alone do not fill a line: the word can start after them.
+        let mut started = false;
+        for a in word {
+            for part in a.characters() {
+                if started && self.width + part.width > room {
+                    self.next_line();
+                }
+                self.push(part);
+                started = true;
+            }
+        }
+    }
+}
+
+/// True for a character drawn together with the one before it.
+fn joins_previous(c: char) -> bool {
+    matches!(c, '\u{300}'..='\u{36f}' | '\u{200d}' | '\u{20d0}'..='\u{20ff}'
+        | '\u{fe00}'..='\u{fe0f}' | '\u{1f3fb}'..='\u{1f3ff}')
+}
+
+impl Atom {
+    /// A word cut in characters; anything else as it is.
+    fn characters(self) -> Vec<Atom> {
+        let Run::Text {
+            text,
+            marks,
+            font,
+            size,
+            ..
+        } = &self.run
+        else {
+            return vec![self];
+        };
+        if self.whole {
+            return vec![self];
+        }
+        let mut parts: Vec<String> = vec![];
+        for c in text.chars() {
+            match parts.last_mut() {
+                Some(p) if joins_previous(c) || p.ends_with('\u{200d}') => p.push(c),
+                _ => parts.push(c.to_string()),
+            }
+        }
+        parts
+            .into_iter()
+            .map(|text| Atom {
+                width: text_width(&text, font, marks.bold, *size),
+                run: Run::Text {
+                    x: 0.0,
+                    y: 0.0,
+                    text,
+                    marks: *marks,
+                    font: font.clone(),
+                    size: *size,
+                },
+                ..self
+            })
+            .collect()
+    }
+}
+
+/// Splits atoms in lines no wider than `room`, between words where it can:
+/// blanks where a line breaks are dropped. Only a word wider than a line is
+/// broken inside.
+fn break_lines(atoms: Vec<Atom>, room: Option<f32>) -> Vec<Vec<Atom>> {
+    let mut out = Filling {
+        lines: vec![vec![]],
+        width: 0.0,
+    };
+    let mut has_word = false;
     let mut atoms = atoms.into_iter().peekable();
     while atoms.peek().is_some() {
         let mut blanks = vec![];
@@ -347,22 +467,19 @@ fn break_lines(atoms: Vec<Atom>, room: Option<f32>) -> (Vec<Vec<Atom>>, f32) {
         }
         let blanks_width: f32 = blanks.iter().map(|a| a.width).sum();
         let word_width: f32 = word.iter().map(|a| a.width).sum();
-        widest = widest.max(word_width);
-        let full = room.is_some_and(|r| width + blanks_width + word_width > r);
+        let full = room.is_some_and(|r| out.width + blanks_width + word_width > r);
         if has_word && !word.is_empty() && full {
-            lines.push(vec![]);
-            width = 0.0;
-            blanks.clear();
+            out.next_line();
         } else {
-            width += blanks_width;
+            blanks.into_iter().for_each(|a| out.push(a));
         }
-        width += word_width;
         has_word |= !word.is_empty();
-        let line = lines.last_mut().expect("there is always a line");
-        line.extend(blanks);
-        line.extend(word);
+        match room {
+            Some(r) if word_width > r => out.push_broken(word, r),
+            _ => word.into_iter().for_each(|a| out.push(a)),
+        }
     }
-    (lines, widest)
+    out.lines
 }
 
 /// Joins the text runs that follow each other in the same piece, and turns
@@ -411,7 +528,7 @@ fn join_runs(runs: Vec<(Run, usize)>) -> Vec<Run> {
 }
 
 /// Measures a label, breaking its lines past `limit`; also gives the width of
-/// its widest word, with the room of a list sign if it has one.
+/// the room the list signs take.
 fn measure(map: &MindMap, n: &Node, limit: Option<f32>) -> (Block, f32) {
     let content = pieces(n);
     // Items make room for the widest sign of the label, and the signs end
@@ -430,13 +547,11 @@ fn measure(map: &MindMap, n: &Node, limit: Option<f32>) -> (Block, f32) {
         .collect();
     let widest_sign = signs.iter().flatten().map(|s| s.3).fold(0.0, f32::max);
     let indent = widest_sign + n.font_size * LIST_GAP;
-    let mut least = 0.0_f32;
     let mut lines: Vec<Line> = vec![];
     for (l, sign) in content.iter().zip(signs) {
         let item = l.list != ListKind::None;
         let shift = if item { indent } else { 0.0 };
-        let (parts, widest) = break_lines(atoms(map, n, l), limit.map(|w| w - shift));
-        least = least.max(widest + shift);
+        let parts = break_lines(atoms(map, n, l), limit.map(|w| w - shift));
         // A line that stays whole is as tall as its tallest piece, an empty
         // one as the text of the node.
         let whole = parts.len() == 1;
@@ -496,7 +611,7 @@ fn measure(map: &MindMap, n: &Node, limit: Option<f32>) -> (Block, f32) {
         height: lines.iter().map(|l| l.ascent + l.descent).sum(),
         lines,
     };
-    (block, least.max(n.font_size))
+    (block, indent)
 }
 
 impl Block {

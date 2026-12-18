@@ -1,7 +1,7 @@
 use mindmap_core::content::Run;
 use mindmap_core::rich::{Align, Line, ListKind, Part, Style};
 use mindmap_core::scene::SceneNode;
-use mindmap_core::{build_scene, fonts, MindMap};
+use mindmap_core::{build_scene, MindMap};
 
 const TEXT: &str = "the quick brown fox jumps over the lazy dog";
 
@@ -64,17 +64,26 @@ fn a_narrower_text_breaks_between_words_and_grows_taller() {
 }
 
 #[test]
-fn the_text_is_never_narrower_than_its_widest_word() {
+fn words_that_fit_are_not_broken() {
     let (mut m, id) = sample(TEXT);
-    assert!(m.set_text_width(id, Some(1.0)));
-    let n = node(&m, id);
-    let wrap = n.wrap.clone().unwrap();
-    let quick = fonts::text_width("quick", fonts::DEFAULT_FONT, false, 20.0);
-    assert!(wrap.least >= quick);
-    assert!((wrap.rect.w - wrap.least).abs() < 0.5);
-    let shown = lines(&n);
-    assert!(shown.len() >= 6, "{shown:?}");
+    assert!(m.set_text_width(id, Some(80.0)));
+    let shown = lines(&node(&m, id));
+    assert!(shown.len() >= 5, "{shown:?}");
     assert_eq!(shown.join(" "), TEXT);
+}
+
+#[test]
+fn a_text_can_become_a_column_of_single_characters() {
+    // Narrow letters too, which would fit in pairs beside a wide one.
+    for text in ["il Willi", "ugfs\u{f2}ergfe", "Ciao", "ii"] {
+        let (mut m, id) = sample(text);
+        assert!(m.set_text_width(id, Some(0.0)), "{text}");
+        let shown = lines(&node(&m, id));
+        assert!(shown.iter().all(|l| l.chars().count() == 1), "{shown:?}");
+        assert_eq!(shown.concat(), text.replace(' ', ""));
+    }
+    let (mut m, id) = sample("W");
+    assert!(!m.set_text_width(id, Some(0.0)), "one character has nowhere to go");
 }
 
 #[test]
@@ -166,4 +175,49 @@ fn a_node_without_text_has_no_width_to_choose() {
     assert!(node(&m, id).wrap.is_none());
     assert!(!m.set_text_width(id, Some(40.0)));
     assert!(!m.set_text_width(999, Some(40.0)));
+}
+
+#[test]
+fn a_word_wider_than_the_limit_is_broken_inside() {
+    for (text, bold) in [("ugfs\u{f2}ergfeg\u{f2}faeghfuiopqwerty", false), ("WWWWiiiiWWWWiiii", true)] {
+        let (mut m, id) = sample(text);
+        m.nodes.get_mut(&id).unwrap().bold = bold;
+        let before = node(&m, id);
+        let wide = before.wrap.as_ref().unwrap().most;
+        assert!(m.set_text_width(id, Some(wide / 2.0)), "a single word can be narrowed");
+        let after = node(&m, id);
+        let shown = lines(&after);
+        assert!(shown.len() >= 2, "{shown:?}");
+        assert_eq!(shown.concat(), text, "nothing is lost or added");
+        assert!(after.wrap.as_ref().unwrap().rect.w <= wide / 2.0 + 0.5);
+        assert!(after.rect.h > before.rect.h);
+    }
+}
+
+#[test]
+fn a_long_word_is_broken_only_after_the_short_ones_around_it() {
+    let (mut m, id) = sample("si abcdefghijklmnopqrstuvwxyz no");
+    assert!(m.set_text_width(id, Some(120.0)));
+    let shown = lines(&node(&m, id));
+    assert_eq!(shown[0], "si");
+    assert!(shown[1].starts_with("abc"));
+    assert!(shown.last().unwrap().ends_with("no"));
+}
+
+#[test]
+fn a_letter_keeps_its_accent_when_a_word_is_broken() {
+    let text = "e\u{301}".repeat(20);
+    let (mut m, id) = sample(&text);
+    assert!(m.set_text_width(id, Some(1.0)));
+    let shown = lines(&node(&m, id));
+    assert!(shown.len() >= 2);
+    assert!(shown.iter().all(|l| l.starts_with('e') && l.ends_with('\u{301}')), "{shown:?}");
+}
+
+#[test]
+fn a_formula_is_never_broken() {
+    let source = r"\(abcdefghijklmnopqrstuvwxyz\)";
+    let (mut m, id) = sample(&format!("prima {source} dopo"));
+    assert!(m.set_text_width(id, Some(1.0)));
+    assert!(lines(&node(&m, id)).iter().any(|l| l == source));
 }

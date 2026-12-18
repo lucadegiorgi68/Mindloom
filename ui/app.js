@@ -74,6 +74,7 @@ const meta = (id) => S.nodes.find((n) => n.id === id);
 
 function applyView() {
   world.setAttribute('transform', `translate(${view.x} ${view.y}) scale(${view.k})`);
+  placeWidthHandles();
 }
 
 function render() {
@@ -107,7 +108,7 @@ function render() {
   drawImageHandles();
   drawLinkHandles();
   drawBranchDots();
-  drawWidthHandles();
+  placeWidthHandles();
   updateFormatBar();
   updateLinkBar();
   updateImageBar();
@@ -1129,11 +1130,23 @@ async function finishLink(target) {
 // The selected node, if its text can be made narrower or wider.
 const widthNode = () => {
   const n = sel === null ? null : nodeById(sel);
-  return n && n.wrap ? n : null;
+  // One character has nowhere to go: a handle that does not move would mislead.
+  return n?.wrap && (n.wrap.limit || n.wrap.most - n.wrap.least > 1) ? n : null;
 };
+// Where the handle of a side goes: at the edge of the text or, if that is out
+// of the window, at the edge of the window, or a long text could not be reached.
+function widthHandleX(n, d) {
+  const r = n.wrap.rect, edge = r.cx + d * (r.w / 2 + WIDTH_GAP);
+  const seen = toWorld(d > 0 ? innerWidth - noteRoom() - 30 : 30, 0).x;
+  // Never past the narrowest the text can be.
+  const least = n.central ? r.cx + d * n.wrap.least / 2 : r.cx - d * (r.w / 2 - n.wrap.least);
+  return d * Math.min(d * edge, Math.max(d * seen, d * least + WIDTH_GAP));
+}
+const WIDTH_GAP = 4; // between the text and the middle of the bar
 // A handle at the middle of the edge of the text, away from the branch; a
-// central idea has one on each side.
-function drawWidthHandles() {
+// central idea has one on each side. Drawn again when the view moves.
+function placeWidthHandles() {
+  world.querySelectorAll('.wh').forEach((g) => g.remove());
   const n = widthNode();
   if (!n || editing) return;
   const r = n.wrap.rect, h = Math.min(30, Math.max(14, r.h * 0.6));
@@ -1141,7 +1154,7 @@ function drawWidthHandles() {
   // pixels on the screen, takes the pointer, so the node is not grabbed instead.
   const grip = 24 / view.k;
   for (const d of n.central ? [-1, 1] : [n.side === 'Left' ? -1 : 1]) {
-    const x = r.cx + d * (r.w / 2 + 4), g = el('g', { class: 'wh', 'data-wh': d }, world);
+    const x = widthHandleX(n, d), g = el('g', { class: 'wh', 'data-wh': d }, world);
     el('rect', { class: 'grip', x: x - grip / 2, y: r.cy - Math.max(h, grip) / 2, width: grip,
       height: Math.max(h, grip) }, g);
     el('rect', { class: 'bar', x: x - 3, y: r.cy - h / 2, width: 6, height: h, rx: 3 }, g);
@@ -1325,7 +1338,10 @@ svg.addEventListener('pointerdown', (e) => {
       return;
     }
     lastDown = { id: key, t: now };
-    drag = { kind: 'width', id: sel, wrap: wn.wrap, dir: Number(wh.getAttribute('data-wh')), central: wn.central,
+    const r = wn.wrap.rect, dir = Number(wh.getAttribute('data-wh'));
+    // The width up to the handle, which can be short of the edge of the text.
+    const reach = dir * (widthHandleX(wn, dir) - r.cx) - WIDTH_GAP;
+    drag = { kind: 'width', id: sel, wrap: wn.wrap, dir, central: wn.central, from: wn.central ? reach * 2 : reach + r.w / 2,
       base: S, moved: false, sx: e.clientX, sy: e.clientY, x0: toWorld(e.clientX, 0).x };
     return;
   }
@@ -1405,7 +1421,7 @@ svg.addEventListener('pointermove', (e) => {
     if (!drag.moved) return;
     // The edge on the side of the branch stays; a central idea narrows from both.
     const moved = drag.dir * (toWorld(e.clientX, 0).x - drag.x0);
-    const w = drag.wrap.rect.w + (drag.central ? 2 : 1) * moved;
+    const w = drag.from + (drag.central ? 2 : 1) * moved;
     drag.width = Math.min(drag.wrap.most, Math.max(drag.wrap.least, w));
     previewWidth(drag);
     return;

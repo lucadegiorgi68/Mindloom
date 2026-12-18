@@ -8,9 +8,9 @@ const NEAR_FULL: f32 = 0.5;
 
 impl MindMap {
     /// Gives the text of a node a largest width, as wide as it is seen on the
-    /// canvas, or its automatic width with None. The width stays between that
-    /// of the widest word and that of the longest line; the longest line or
-    /// more is the automatic width. It is kept in sizes of the text, so it
+    /// canvas, or its automatic width with None. The width stays between the
+    /// least the text can have and that of the longest line; the longest line
+    /// or more is the automatic width. It is kept in sizes of the text, so it
     /// follows the size. False if nothing changes, or for a node with a
     /// picture or without text.
     pub fn set_text_width(&mut self, id: NodeId, shown: Option<f32>) -> bool {
@@ -25,8 +25,8 @@ impl MindMap {
             Some(w) if !w.is_finite() => return false,
             Some(w) => {
                 let (least, most) = text_widths(self, n);
-                let w = w / TEXT_SLACK;
-                (w < most - NEAR_FULL).then(|| w.max(least) / n.font_size)
+                let w = (w / TEXT_SLACK).max(least);
+                (w < most - NEAR_FULL).then(|| w / n.font_size)
             }
         };
         if wrap == n.wrap {
