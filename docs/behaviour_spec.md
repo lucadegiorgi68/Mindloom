@@ -35,7 +35,7 @@ Nothing is ever copied from Ayoa.
 * Branches can carry a small task check mark and a label that follows the curve.
 
 ## Text background colour (implemented)
-* The text of a node can have a coloured background, chosen in the format bar
+* The text of a node can have a coloured background, chosen in the Text panel
   from a set of soft colours or freely, with a "none" option (the default).
 * The background follows the size of the content (text and formulas), is kept
   while editing, saved in the `.mindloom` file and included in the SVG export.
@@ -73,7 +73,7 @@ Nothing is ever copied from Ayoa.
 * A picture can also sit on the canvas on its own ("Free image", Shift+I, paste
   with nothing selected, or drop on empty canvas). It is not part of the tree:
   drag to move, Delete removes it.
-* An existing node can take a picture with the "Image" button of the format bar.
+* An existing node can take a picture with "Image" in the Add menu.
 * Resize by dragging a corner dot or with the Size slider; proportions are kept
   (24 to 2400 px wide). One drag or slider release is one undo step.
 * Accepted: PNG, JPEG, GIF, WebP, SVG. Big bitmaps are scaled to 1600 px on the
@@ -240,7 +240,7 @@ Goal: a map grows all around its central idea, and each branch can be given the
 curve and the line the user wants.
 
 Radial layout
-* A map has one of two layouts, chosen with a button in the toolbar: Radial or
+* A map has one of two layouts, chosen in the Map style panel: Radial or
   Columns, which is the layout used so far. It holds for every central idea of
   the map.
 * New maps and imported outlines start as Radial. Maps saved before open in
@@ -287,7 +287,7 @@ Control points
   pasting give the branch that is moved its automatic curve.
 
 Branch style
-* With a node selected, the format bar offers three lines for its branch:
+* With a node selected, the Branch panel offers three lines for its branch:
   Organic (thick to thin, the default), Dotted and Straight.
 * The choice holds for the branch and everything under it, so a whole part of the
   map changes at once; a smaller part can then be changed again. On a central
@@ -312,7 +312,7 @@ Goal: the important parts of a map stand out at a glance, by colour and by sign.
 
 Filled shapes
 * A node with a frame (box, cloud, speech bubble or marker) can be filled in one
-  of three ways, chosen in the format bar: None (the default), Soft or Solid.
+  of three ways, chosen in the Shape panel: None (the default), Soft or Solid.
   Central ideas too.
 * Solid uses the colour of the node. Soft is a light tint of it, mixed with the
   colour of the canvas, so it also suits dark mode. Both follow the colour of the
@@ -327,7 +327,7 @@ Filled shapes
   it is one undo step.
 
 Icons
-* A node can have one icon, chosen with the Icon button of the format bar. It
+* A node can have one icon, chosen with Icon in the Add menu. It
   opens a panel with the icons in groups (for example study, work, time, people,
   places, health, signs), a search box for their English names, and "None".
 * The icon sits to the left of the text, centred on its height, or above it. It
@@ -371,7 +371,7 @@ drawing.
 Notes
 * Every node, central ideas included, can have one note: plain text on as many
   lines as needed, up to 20,000 characters.
-* The Note button of the format bar, or key N, opens the note of the selected
+* Note in the Add menu, or key N, opens the note of the selected
   node in a panel on the right side of the window. The map stays visible and can
   be used meanwhile.
 * With the panel open, selecting another node shows the note of that node. With
@@ -384,8 +384,8 @@ Notes
 * An empty note, or one of only blanks, is no note.
 
 Web links
-* Every node can have one web address, given with the Web button of the format
-  bar or key K. A small panel has a box for the address and the buttons Open and
+* Every node can have one web address, given with Web address in the
+  Add menu or key K. A small panel has a box for the address and the buttons Open and
   Remove. Enter confirms, Esc leaves the address as it was.
 * Accepted: addresses that start with http, https or mailto, up to 2,000
   characters. One written without a beginning, such as example.org, gets https,
@@ -542,7 +542,7 @@ Goal: one command gives every text of the map the same size, from the start of a
 map or at any later moment.
 
 The command
-* The toolbar has "Text size", with A-, a number and A+. It acts on the whole map,
+* The Map style panel has "Text size", with A-, a number and A+. It acts on the whole map,
   whatever is selected. Each press changes the number by 2, or less at the limit.
 * The number goes from 8 to 80. At the limit the button that can go no further is
   disabled.
@@ -573,6 +573,72 @@ Saving
 
 Out of scope: one font for the whole map, a size remembered for the next maps,
 typing the number.
+
+## Menus (implemented)
+Goal: the commands used all the time stay in sight, the others are found by
+subject, and there is room for new ones.
+
+The toolbar
+* In sight: Save, Undo, Redo, Add branch, Link, Clean up, Fit and Search.
+* The File menu has New, Open, Save as, Import, the exports and the recent files.
+* The Insert menu has what can be added besides a branch: a sibling, a central
+  idea, an image node and a free image.
+* The Map style panel has what changes the look of the whole map: layout, size of
+  all the text, light or dark, background and pattern.
+
+The format bar, for the selected node
+* In sight: font, A-, A+, bold, italic, Fold and Delete. Fold reads Unfold on a
+  folded node, and is disabled on a node without children. Delete is disabled on
+  the first central idea.
+* The Text panel has underline, strikethrough, lists, alignment and background.
+* The Shape panel has the frame and its fill.
+* The Branch panel has the colour and the line of the branch. Its button shows the
+  colour of the node.
+* The Add menu has image, icon, note and web address.
+
+How they behave
+* A menu closes after a choice, with a press elsewhere, or with Esc. It shows the
+  keys of its commands.
+* A panel stays open while the map is used, so its choices can be tried. It closes
+  with its button or with Esc. Those of the format bar also stay when another node
+  is selected, and close when none is, or when a text is edited.
+* Each bar has one menu or panel open at a time.
+* F10 goes to the toolbar, and pressed again to the format bar. Left and right move
+  along a bar, down opens a menu, the arrows move inside it, Enter chooses, and Esc
+  goes back.
+* The other keys do not change. Opening menus is not a change to the map.
+
+Out of scope: menus of the operating system, a menu with the right button of the
+mouse, bars arranged by the user.
+
+The `.mindloom` format does not change.
+
+## Background of the canvas (implemented)
+Goal: a map can have a ground of its own, without losing legibility.
+
+Colour
+* The Map style panel has "Background": Auto, some soft colours, light and dark,
+  and a free one. Auto, the default, is the ground of Light or Dark.
+* A chosen colour holds in Light and in Dark, which then change only the bars and
+  the panels.
+* The text with nothing behind it turns dark or light, whichever reads better on
+  the colour. Soft fills are mixed with it. The colours of branches, links and
+  frames do not change.
+
+Pattern
+* "Pattern" offers None (the default), Dots, Lines or Squares, with any colour.
+* It is faint, in a shade of the ground. It moves and grows with the map; from afar
+  its squares get larger, so that it stays light.
+* It is only a drawing: nodes do not snap to it.
+
+Saving and export
+* Colour and pattern hold for the whole map and are one undo step each.
+* They are saved in the `.mindloom` file as additions. Older files open as before;
+  an older version of the app ignores them, and loses them if it saves.
+* Both are in the SVG export. Markdown and OPML do not change.
+
+Out of scope: pictures as a background, gradients, the size and the colour of the
+pattern chosen by hand, a background remembered for the next maps.
 
 ## Display options
 View (mind map, task board, whiteboard), dyslexia mode, large controls, map
@@ -609,7 +675,9 @@ duplicate, delete.
 | Search in texts, notes and addresses | done |
 | Width of the text chosen with a handle, lines that break by themselves | done |
 | Size of all the text, with one command | done |
+| Menus and panels by subject in the toolbar and the format bar | done |
+| Background of the canvas: colour and pattern | done |
 | Task check marks, branch labels | next |
-| Themes, branch thickness slider, shadows, background, auto focus | next |
+| Themes, branch thickness slider, shadows, auto focus | next |
 | PNG and PDF export, templates, folders | later |
 | Task board, whiteboard, AI ideas, collaboration | not planned for now |

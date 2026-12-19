@@ -1,5 +1,6 @@
 //! A Scene is everything the renderer needs, already laid out and shaped.
 //! The frontend (or the SVG exporter) only draws it.
+use crate::canvas::SceneCanvas;
 use crate::content::{self, Run};
 use crate::curve::branch_curve;
 use crate::geom::{Pt, Rect};
@@ -124,10 +125,6 @@ pub struct SceneSign {
     pub text: String,
 }
 
-/// Grounds a soft fill is mixed with.
-const CANVAS_LIGHT: &str = "#ffffff";
-const CANVAS_DARK: &str = "#1c1f26";
-
 /// One of the three parts, from 0 to 255, of a `#rrggbb` colour.
 fn channel(hex: &str, i: usize) -> f32 {
     let byte = hex
@@ -136,13 +133,8 @@ fn channel(hex: &str, i: usize) -> f32 {
     byte.unwrap_or(255) as f32
 }
 
-/// A light tint of a colour on the canvas.
-fn soft(color: &str, dark: bool) -> String {
-    let (ground, part) = if dark {
-        (CANVAS_DARK, 0.32)
-    } else {
-        (CANVAS_LIGHT, 0.24)
-    };
+/// A colour with a part, from 0 to 1, of another one.
+pub(crate) fn mix(ground: &str, color: &str, part: f32) -> String {
     let mix = |i| {
         let (a, b) = (channel(ground, i), channel(color, i));
         (a + (b - a) * part).round() as u8
@@ -157,7 +149,10 @@ fn fill_of(map: &MindMap, id: NodeId) -> Option<SceneFill> {
     }
     let color = match n.fill {
         Fill::None => return None,
-        Fill::Soft => soft(&map.color_of(id), map.dark_mode),
+        Fill::Soft => {
+            let part = if map.on_dark() { 0.32 } else { 0.24 };
+            mix(map.ground(), &map.color_of(id), part)
+        }
         Fill::Solid => map.color_of(id),
     };
     Some(SceneFill {
@@ -171,7 +166,7 @@ pub const INK_DARK: &str = "#333333";
 pub const INK_LIGHT: &str = "#eceff4";
 
 /// The text colour that reads better on a `#rrggbb` ground.
-fn ink_on(ground: &str) -> &'static str {
+pub(crate) fn ink_on(ground: &str) -> &'static str {
     let luminance = |hex: &str| -> f32 {
         let linear = |i: usize| {
             let c = channel(hex, i) / 255.0;
@@ -262,6 +257,7 @@ pub struct Scene {
     pub images: Vec<SceneFreeImage>,
     pub bounds: Rect,
     pub dark_mode: bool,
+    pub canvas: SceneCanvas,
 }
 
 fn branch_width(depth: usize) -> f32 {
@@ -494,6 +490,7 @@ pub fn build_scene(map: &MindMap) -> Scene {
         images,
         bounds,
         dark_mode: map.dark_mode,
+        canvas: map.scene_canvas(),
     }
 }
 

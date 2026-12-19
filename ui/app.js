@@ -77,13 +77,39 @@ const tidySize = (s) => Math.round(s * 10) / 10;
 
 function applyView() {
   world.setAttribute('transform', `translate(${view.x} ${view.y}) scale(${view.k})`);
+  placeTile();
   placeWidthHandles();
+}
+
+// The ground comes from Rust: without a chosen colour it is that of the page.
+function drawCanvas() {
+  const c = S.scene.canvas, root = document.documentElement.style;
+  svg.style.background = c.chosen ? c.color : '';
+  if (c.chosen) root.setProperty('--on-canvas', c.text_color); else root.removeProperty('--on-canvas');
+  $('tile').innerHTML = c.tile;
+  $('tile').setAttribute('width', c.tile_size);
+  $('tile').setAttribute('height', c.tile_size);
+  $('ground').toggleAttribute('hidden', !c.tile);
+  placeTile();
+  $('cv-auto').classList.toggle('on', !c.chosen);
+  for (const b of $('cv-swatches').children) b.classList.toggle('on', c.chosen && b.dataset.color === c.color);
+  $('cv-color').value = c.color;
+  for (const b of document.querySelectorAll('[data-pattern]')) b.classList.toggle('on', b.dataset.pattern === c.pattern);
+}
+// The pattern moves and grows with the map. From afar its squares double, so it
+// never turns into a grey veil.
+function placeTile() {
+  if (!S) return;
+  let k = view.k;
+  while (S.scene.canvas.tile_size * k < 14) k *= 2;
+  $('tile').setAttribute('patternTransform', `translate(${view.x} ${view.y}) scale(${k})`);
 }
 
 function render() {
   document.body.classList.toggle('dark', S.scene.dark_mode);
-  $('b-dark').classList.toggle('on', S.scene.dark_mode);
-  $('b-layout').classList.toggle('on', S.layout === 'Radial');
+  for (const b of document.querySelectorAll('[data-dark]')) b.classList.toggle('on', b.dataset.dark === String(S.scene.dark_mode));
+  for (const b of document.querySelectorAll('[data-layout]')) b.classList.toggle('on', b.dataset.layout === S.layout);
+  drawCanvas();
   const { size, least, most } = S.text_size;
   $('t-size').textContent = tidySize(size);
   $('t-smaller').disabled = size <= least;
@@ -435,7 +461,7 @@ let webOpen = null; // the node the address is being given to
 let webShown = ''; // its address as it is in the map
 function toggleWeb() {
   webOpen = webOpen === sel ? null : sel;
-  bgOpen = iconOpen = null;
+  iconOpen = null; setPopup('formatbar', null);
   if (webOpen !== null) $('w-address').value = webShown = signOf(nodeById(sel), 'Web');
   updateFormatBar();
   if (webOpen !== null) $('w-address').select();
@@ -449,7 +475,7 @@ function updateWebPicker(n) {
   if ($('w-address').value === webShown) $('w-address').value = now;
   webShown = now;
   $('w-remove').disabled = !now;
-  placeAbove(box, $('f-web'));
+  placeAbove(box, $('f-add'));
 }
 // Resolves to true if the address in the box is now that of the node.
 async function keepWeb() {
@@ -482,7 +508,7 @@ async function openWeb(id) {
 let iconOpen = null; // the node the picker is open for
 $('f-icon').onclick = () => {
   iconOpen = iconOpen === sel ? null : sel;
-  bgOpen = webOpen = null;
+  webOpen = null; setPopup('formatbar', null);
   $('ic-search').value = ''; filterIcons();
   updateFormatBar();
   if (iconOpen !== null) $('ic-search').focus();
@@ -531,7 +557,7 @@ function updateIconPicker(m, n) {
       b.classList.toggle('on', b.dataset[key] === icon?.[key]);
     }
   }
-  placeAbove(box, $('f-icon'));
+  placeAbove(box, $('f-add'));
 }
 // Puts a panel over the format bar, level with the button that opens it.
 function placeAbove(box, button) {
@@ -1216,12 +1242,13 @@ for (const b of document.querySelectorAll('#f-branch button')) {
 }
 
 // ---------- Format bar ----------
-for (const c of PALETTE) {
-  const i = document.createElement('i');
-  i.style.background = c; i.title = c;
-  i.onclick = () => sel !== null && act('set_color', { id: sel, color: c });
-  $('swatches').appendChild(i);
+function addSwatch(box, color, choose) {
+  const b = document.createElement('button');
+  b.style.background = b.title = b.dataset.color = color;
+  b.onclick = () => choose(color);
+  $(box).appendChild(b);
 }
+for (const c of PALETTE) addSwatch('swatches', c, (color) => sel !== null && act('set_color', { id: sel, color }));
 $('f-color').oninput = (e) => sel !== null && act('set_color', { id: sel, color: e.target.value });
 for (const b of document.querySelectorAll('#shapes button')) {
   b.onclick = () => sel !== null && act('set_shape', { id: sel, shape: b.dataset.shape });
@@ -1242,30 +1269,13 @@ for (const b of document.querySelectorAll('#f-align button')) {
 
 // Soft colours for the ground of a text, so it stays easy to read.
 const BACKGROUNDS = ['#ffe3e0', '#ffe9cc', '#fff4bf', '#e0f5d0', '#d2f3f1', '#d9ebff', '#e8dfff', '#fbe0f4', '#e6e9ef'];
-let bgOpen = null; // the node the picker is open for
 const setBackground = (color) => sel !== null && act('set_background', { id: sel, color });
-for (const c of BACKGROUNDS) {
-  const i = document.createElement('i');
-  i.style.background = c; i.title = c; i.dataset.color = c;
-  i.onclick = () => setBackground(c);
-  $('bg-swatches').appendChild(i);
-}
-$('f-background').onclick = () => { bgOpen = bgOpen === sel ? null : sel; iconOpen = webOpen = null; updateFormatBar(); };
+for (const c of BACKGROUNDS) addSwatch('bg-swatches', c, setBackground);
 $('bg-none').onclick = () => setBackground(null);
 // While the colour is being chosen it is only shown; the choice is one step.
 $('bg-color').oninput = (e) => world.querySelector(`g[data-id="${sel}"] .textbg`)?.setAttribute('fill', e.target.value);
 $('bg-color').onchange = (e) => setBackground(e.target.value);
 
-function updateBackgroundPicker(m) {
-  const box = $('bgpick');
-  if (bgOpen !== sel) bgOpen = null;
-  box.hidden = bgOpen === null || !m;
-  if (box.hidden) return;
-  $('bg-none').classList.toggle('on', !m.background);
-  for (const i of document.querySelectorAll('#bg-swatches i')) i.classList.toggle('on', i.dataset.color === m.background);
-  $('bg-color').value = m.background || '#ffffff';
-  placeAbove(box, $('f-background'));
-}
 for (const b of document.querySelectorAll('#f-fill button')) {
   b.onclick = () => sel !== null && act('set_fill', { id: sel, fill: b.dataset.fill });
 }
@@ -1276,7 +1286,7 @@ $('f-bigger').onclick = () => { const m = meta(sel); m && act('set_format', { id
 function updateFormatBar() {
   const bar = $('formatbar');
   bar.hidden = sel === null || !!editing;
-  if (bar.hidden) { updateBackgroundPicker(null); updateIconPicker(null); updateWebPicker(null); return; }
+  if (bar.hidden) { setPopup('formatbar', null); updateIconPicker(null); updateWebPicker(null); return; }
   const m = meta(sel), n = nodeById(sel);
   for (const b of document.querySelectorAll('#shapes button')) b.classList.toggle('on', b.dataset.shape === m.shape);
   for (const b of document.querySelectorAll('#f-branch button')) b.classList.toggle('on', b.dataset.style === m.branch_style);
@@ -1297,9 +1307,115 @@ function updateFormatBar() {
   $('f-bullet').classList.toggle('on', allItems(m, 'Bullet'));
   $('f-number').classList.toggle('on', allItems(m, 'Number'));
   for (const b of document.querySelectorAll('#f-align button')) b.classList.toggle('on', allAligned(m, b.dataset.align));
-  $('f-background').classList.toggle('on', !!m.background);
-  updateBackgroundPicker(m);
-  $('f-color').value = n.color;
+  $('bg-none').classList.toggle('on', !m.background);
+  for (const b of $('bg-swatches').children) b.classList.toggle('on', b.dataset.color === m.background);
+  $('bg-color').value = m.background || '#ffffff';
+  for (const b of $('swatches').children) b.classList.toggle('on', b.dataset.color === n.color);
+  $('f-color').value = $('f-dot').style.background = n.color;
+  $('b-fold').textContent = n.collapsed ? 'Unfold' : 'Fold';
+  $('b-fold').disabled = !n.has_children;
+  $('b-delete').disabled = sel === S.root;
+  placePopup('formatbar');
+}
+
+// ---------- Menus and panels ----------
+// A button with `data-popup` opens the box with that id, under the toolbar or
+// above the format bar, one at a time for each. A menu closes after a choice or
+// a press elsewhere; a panel stays, so its choices can be tried on the map.
+const popups = { toolbar: null, formatbar: null }; // the button whose box is open
+const boxOf = (button) => $(button.dataset.popup);
+const isMenu = (button) => boxOf(button).getAttribute('role') === 'menu';
+const controls = (box) => [...box.querySelectorAll('button, select, input')].filter((c) => !c.disabled && c.offsetParent);
+
+function setPopup(bar, button) {
+  const was = popups[bar];
+  if (was === button) return;
+  if (was) { boxOf(was).hidden = true; was.setAttribute('aria-expanded', 'false'); }
+  popups[bar] = button;
+  if (!button) return;
+  if (bar === 'formatbar') { iconOpen = webOpen = null; $('iconpick').hidden = $('webpick').hidden = true; }
+  boxOf(button).hidden = false;
+  button.setAttribute('aria-expanded', 'true');
+  placePopup(bar);
+}
+function placePopup(bar) {
+  const button = popups[bar];
+  if (!button) return;
+  const box = boxOf(button);
+  if (bar === 'formatbar') { placeAbove(box, button); return; }
+  const b = button.getBoundingClientRect();
+  box.style.left = Math.max(8, Math.min(innerWidth - box.offsetWidth - 8, b.left - 4)) + 'px';
+  box.style.top = b.bottom + 12 + 'px';
+}
+// Moves the focus by one control, around the ends.
+function stepFocus(box, by) {
+  const list = controls(box), at = list.indexOf(document.activeElement);
+  list[at < 0 ? (by > 0 ? 0 : list.length - 1) : (at + by + list.length) % list.length]?.focus();
+}
+// After a press with the mouse the keys go back to the map.
+const letGo = (e) => { if (e.detail) e.target.closest('button')?.blur(); };
+
+for (const button of document.querySelectorAll('[data-popup]')) {
+  const bar = button.closest('#toolbar, #formatbar').id, box = boxOf(button);
+  button.setAttribute('aria-haspopup', isMenu(button) ? 'menu' : 'true');
+  button.setAttribute('aria-expanded', 'false');
+  button.setAttribute('aria-controls', box.id);
+  button.onclick = (e) => {
+    const open = popups[bar] !== button;
+    setPopup(bar, open ? button : null);
+    if (!open) return;
+    if (!e.detail) stepFocus(box, 1); // opened from the keyboard
+    else if (isMenu(button)) box.focus();
+  };
+  box.addEventListener('click', (e) => {
+    letGo(e);
+    if (isMenu(button) && e.target.closest('button') && popups[bar] === button) setPopup(bar, null);
+  });
+  box.addEventListener('keydown', (e) => {
+    const inside = document.activeElement !== box, step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+    if (e.key === 'Escape' || (e.key === 'Tab' && isMenu(button))) {
+      e.preventDefault(); e.stopPropagation();
+      setPopup(bar, null);
+      if (inside) button.focus();
+    } else if (e.ctrlKey || e.metaKey || e.altKey) {
+      if (isMenu(button) && !['Control', 'Meta', 'Alt'].includes(e.key)) setPopup(bar, null);
+    } else if (step) { e.preventDefault(); e.stopPropagation(); stepFocus(box, step); }
+    else if (['Enter', ' ', 'Tab'].includes(e.key)) e.stopPropagation();
+    else if (isMenu(button) && e.key !== 'Shift') setPopup(bar, null); // a key of the map
+  });
+}
+addEventListener('pointerdown', (e) => {
+  for (const bar in popups) {
+    const button = popups[bar];
+    if (button && isMenu(button) && !boxOf(button).contains(e.target) && !button.contains(e.target)) setPopup(bar, null);
+  }
+}, true);
+addEventListener('resize', () => { placePopup('toolbar'); placePopup('formatbar'); });
+
+for (const bar of [$('toolbar'), $('formatbar')]) {
+  bar.addEventListener('click', letGo);
+  bar.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const button = e.target.closest('button'), opens = button?.dataset.popup;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault(); e.stopPropagation();
+      stepFocus(bar, e.key === 'ArrowRight' ? 1 : -1);
+    } else if (e.key === 'Escape') {
+      e.preventDefault(); e.stopPropagation();
+      if (popups[bar.id]) setPopup(bar.id, null); else e.target.blur();
+    } else if (opens && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      e.preventDefault(); e.stopPropagation();
+      setPopup(bar.id, button); stepFocus(boxOf(button), 1);
+    } else if (button && ['Enter', ' ', 'Tab'].includes(e.key)) e.stopPropagation();
+  });
+}
+// F10 goes to the toolbar, and from there to the format bar, if it is there.
+function focusBars() {
+  const next = $('toolbar').contains(document.activeElement) && !$('formatbar').hidden ? 'formatbar' : 'toolbar';
+  controls($(next))[0].focus();
+}
+if (/Mac/.test(navigator.platform)) {
+  for (const k of document.querySelectorAll('.popup kbd')) k.textContent = k.textContent.replace('Ctrl', 'Cmd');
 }
 
 // ---------- View helpers ----------
@@ -2213,23 +2329,23 @@ if (!tauri) addEventListener('beforeunload', (e) => {
   if (S?.modified || typed) { e.preventDefault(); e.returnValue = true; }
 });
 
-// Recent files, next to Open. The list is kept by Rust.
+// Recent files, at the end of the File menu. The list is kept by Rust.
 async function refreshRecent() {
   if (!S.has_files) return;
   try {
     const { files } = await call('recent_files');
-    const option = (text, value, title = '') => Object.assign(new Option(text, value), { title });
-    $('b-recent').replaceChildren(option('Recent...', ''),
-      ...files.map((f) => option(`${f.name}  (${f.folder})`, 'f' + f.path, f.path)),
-      ...(files.length ? [option('Clear this list', 'clear')] : []));
+    const item = (text, run, folder = '', title = '') => {
+      const b = Object.assign(document.createElement('button'), { title, textContent: text, onclick: run });
+      b.setAttribute('role', 'menuitem');
+      if (folder) b.appendChild(document.createElement('small')).textContent = folder;
+      return b;
+    };
+    const head = Object.assign(document.createElement('h3'), { textContent: 'Recent' });
+    $('recent').hidden = !files.length;
+    $('recent').replaceChildren(head, ...files.map((f) => item(f.name, () => reported(openRecent(f.path)), f.folder, f.path)),
+      item('Clear this list', () => reported(call('clear_recent').then(refreshRecent))));
   } catch (e) { /* only a convenience */ }
 }
-$('b-recent').onchange = (e) => {
-  const v = e.target.value;
-  e.target.value = '';
-  if (v === 'clear') reported(call('clear_recent').then(refreshRecent));
-  else if (v) reported(openRecent(v.slice(1)));
-};
 async function openRecent(path) {
   if (await mayLeave()) afterFile(await replaceMap('open_file', { path }));
 }
@@ -2288,7 +2404,7 @@ async function startFiles() {
     }
   });
   refreshRecent();
-  $('b-recent').hidden = $('b-save-as').hidden = false;
+  $('b-save-as').hidden = false;
   addEventListener('focus', refreshRecent); // another window may have changed it
   setInterval(updateRecovery, 2000);
   addEventListener('visibilitychange', updateRecovery);
@@ -2325,20 +2441,34 @@ $('b-redo').onclick = () => act('redo');
 $('b-child').onclick = () => addChild(sel ?? S.root);
 $('b-sibling').onclick = () => sel !== null && addSibling(sel);
 $('b-central').onclick = addCentralIdea;
-$('b-delete').onclick = () => {
-  if (selFree !== null) act('delete_free_image', { id: selFree });
-  else if (sel !== null) act('delete', { id: sel });
-};
+$('b-delete').onclick = () => sel !== null && act('delete', { id: sel });
 $('b-fold').onclick = () => sel !== null && act('toggle_collapse', { id: sel });
 $('b-link').onclick = startLink;
 $('b-clean').onclick = () => act('clean_up');
 $('b-fit').onclick = fit;
-$('b-layout').onclick = () => act('set_layout', { layout: S.layout === 'Radial' ? 'Columns' : 'Radial' });
+for (const b of document.querySelectorAll('[data-layout]')) {
+  b.onclick = () => S.layout !== b.dataset.layout && act('set_layout', { layout: b.dataset.layout });
+}
 // The size is read when the command runs, so quick clicks add up.
 $('t-smaller').onclick = () => act('set_text_size', () => ({ size: S.text_size.size - 2 }));
 $('t-bigger').onclick = () => act('set_text_size', () => ({ size: S.text_size.size + 2 }));
-$('b-dark').onclick = () => act('set_dark', { on: !S.scene.dark_mode });
-$('b-export').onchange = (e) => { const f = e.target.value; e.target.value = ''; if (f) doExport(f).catch((x) => toast(String(x))); };
+for (const b of document.querySelectorAll('[data-dark]')) {
+  const on = b.dataset.dark === 'true';
+  b.onclick = () => S.scene.dark_mode !== on && act('set_dark', { on });
+}
+for (const b of document.querySelectorAll('[data-export]')) {
+  b.onclick = () => doExport(b.dataset.export).catch((x) => toast(String(x)));
+}
+
+// Soft grounds, light ones and dark ones.
+const GROUNDS = ['#fbf4e6', '#fbeeee', '#eef6ec', '#e8f4f5', '#ebf1fb', '#f2eefa', '#eeeff2', '#1b2740', '#1d2f2a', '#2c2336'];
+const setCanvas = (color) => act('set_canvas', { color });
+for (const c of GROUNDS) addSwatch('cv-swatches', c, setCanvas);
+$('cv-auto').onclick = () => setCanvas(null);
+// While the colour is being chosen it is only shown; the choice is one step.
+$('cv-color').oninput = (e) => { svg.style.background = e.target.value; };
+$('cv-color').onchange = (e) => setCanvas(e.target.value);
+for (const b of document.querySelectorAll('[data-pattern]')) b.onclick = () => act('set_canvas', { pattern: b.dataset.pattern });
 
 function onKey(e) {
   if (leaving || asking) return; // the question on screen has the keys
@@ -2380,7 +2510,13 @@ function onKey(e) {
     arrowKey(ARROWS[e.key], e.altKey);
   }
   else if (mod && e.key === '0') { e.preventDefault(); fit(); }
-  else if (e.key === 'Escape') { if (linkMode) setLinkMode(false); else { sel = null; selLink = null; selFree = null; render(); } }
+  else if (e.key === 'F10' && !mod && !e.altKey && !e.shiftKey) { e.preventDefault(); focusBars(); }
+  else if (e.key === 'Escape') {
+    if (linkMode) setLinkMode(false);
+    else if (popups.formatbar) setPopup('formatbar', null);
+    else if (popups.toolbar) setPopup('toolbar', null);
+    else { sel = null; selLink = null; selFree = null; render(); }
+  }
   else if (selFree !== null && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); act('delete_free_image', { id: selFree }); }
   else if (!mod && !e.altKey && e.key.toLowerCase() === 'i') { e.preventDefault(); $(e.shiftKey ? 'b-img-free' : 'b-img-node').click(); }
   else if (selLink !== null && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); act('delete_link', { id: selLink }); }

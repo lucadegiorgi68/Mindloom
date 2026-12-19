@@ -507,3 +507,28 @@ fn the_width_of_a_text_is_saved_and_drawn_in_the_svg() {
     assert!(!svg.contains(text));
     assert!(svg.contains("the quick"));
 }
+
+#[test]
+fn the_canvas_is_saved_and_exported_and_checked_when_read() {
+    use mindmap_core::Pattern;
+    let mut m = MindMap::new("Root");
+    let plain = to_svg(&m);
+    assert!(plain.contains("fill=\"#ffffff\"") && !plain.contains("<pattern"));
+    // A file from before has neither of the two.
+    let json = to_json(&m);
+    assert!(!json.contains("\"canvas\""));
+    let older = json.replace("\"pattern\": \"None\",", "");
+    assert_ne!(older, json);
+    assert_eq!(to_svg(&from_json(&older).unwrap()), plain);
+
+    assert!(m.set_canvas(Some("#1b2740".into()), Pattern::Dots));
+    let json = to_json(&m);
+    let back = from_json(&json).unwrap();
+    assert_eq!((back.canvas.as_deref(), back.pattern), (Some("#1b2740"), Pattern::Dots));
+    let svg = to_svg(&back);
+    assert!(svg.contains("fill=\"#1b2740\"") && svg.contains("url(#canvas)"));
+    assert!(svg.contains("fill=\"#eceff4\""), "the text turns light");
+
+    let damaged = json.replace("#1b2740", "url(x)");
+    assert_eq!(from_json(&damaged).unwrap().canvas, None);
+}

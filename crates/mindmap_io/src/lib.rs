@@ -51,6 +51,7 @@ pub fn from_json(s: &str) -> Result<MindMap, String> {
     map.ensure_asset_keys();
     map.check_formulas();
     map.check_text_size();
+    map.check_canvas();
     Ok(map)
 }
 
@@ -144,11 +145,8 @@ pub fn scene_to_svg_with(
 ) -> String {
     let pad = 60.0;
     let b = scene.bounds;
-    let (bg, fg) = if scene.dark_mode {
-        ("#1c1f26", "#eceff4")
-    } else {
-        ("#ffffff", "#333333")
-    };
+    let canvas = &scene.canvas;
+    let (bg, fg) = (esc(&canvas.color), canvas.text_color.as_str());
     let mut s = String::new();
     let _ = write!(
         s,
@@ -163,6 +161,13 @@ pub fn scene_to_svg_with(
         b.top() - pad,
         bg
     );
+    if !canvas.tile.is_empty() {
+        let _ = write!(
+            s,
+            "<pattern id=\"canvas\" patternUnits=\"userSpaceOnUse\" width=\"{0}\" height=\"{0}\">{1}</pattern><rect x=\"{2:.0}\" y=\"{3:.0}\" width=\"100%\" height=\"100%\" fill=\"url(#canvas)\"/>",
+            canvas.tile_size, canvas.tile, b.left() - pad, b.top() - pad
+        );
+    }
     for br in &scene.branches {
         match br.style {
             BranchStyle::Dotted => {

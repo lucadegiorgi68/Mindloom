@@ -251,6 +251,13 @@ pub struct MindMap {
     pub root: NodeId,
     pub next_id: NodeId,
     pub dark_mode: bool,
+    /// Colour of the canvas, `#rrggbb`. None for that of the mode, light or
+    /// dark. Older files lack this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canvas: Option<String>,
+    /// What is drawn on the canvas, behind the map. Older files lack this.
+    #[serde(default)]
+    pub pattern: crate::canvas::Pattern,
     pub auto_layout: bool,
     #[serde(default)]
     pub layout: MapLayout,
@@ -302,6 +309,8 @@ impl MindMap {
             root: 1,
             next_id: 2,
             dark_mode: false,
+            canvas: None,
+            pattern: Default::default(),
             auto_layout: true,
             layout: MapLayout::Radial,
             text_size: DEFAULT_TEXT_SIZE,
