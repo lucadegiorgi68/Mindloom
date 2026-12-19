@@ -1,6 +1,7 @@
 //! Mindloom core: document model, organic geometry, layout, history.
 //! No UI code lives here, so everything is unit testable.
 pub mod branches;
+pub mod canvas;
 pub mod content;
 pub mod curve;
 pub mod font_metrics;
@@ -21,6 +22,7 @@ pub mod text_size;
 pub mod width;
 
 pub use branches::Direction;
+pub use canvas::Pattern;
 pub use curve::Bend;
 pub use formula::FormulaRender;
 pub use geom::{Pt, Rect};

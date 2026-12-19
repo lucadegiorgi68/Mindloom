@@ -45,13 +45,15 @@ Fatto:
 * Note e link web sui nodi (campi `note` e `web`), con un segno dopo il testo (`sign_rects` di `layout.rs`). Controllo degli indirizzi in `crates/mindmap_core/src/notes.rs`, comandi in `crates/mindmap_api/src/notes.rs`. Nell'app li apre il comando `open_link` del guscio, con il plugin Tauri `opener` (MIT o Apache 2.0): la pagina indica solo il nodo, l'indirizzo lo dà Rust.
 * Ricerca nei testi, nelle note e negli indirizzi, anche nei rami piegati, senza badare a maiuscole e accenti. La logica sta in `crates/mindmap_core/src/search.rs` (confronto, ordine dei risultati, apertura delle pieghe), i comandi `search` e `reveal` in `crates/mindmap_api/src/search.rs`. La UI disegna gli anelli e segna le parole nella nota con le posizioni date da Rust.
 * Larghezza del testo scelta con una maniglia sul bordo del testo (campo `wrap`, in multipli della dimensione del testo, quindi segue A+ e A-). È un limite: le righe vanno a capo tra le parole solo se lo superano. L'a capo sta in `measure` di `crates/mindmap_core/src/content.rs`, la scelta della larghezza in `crates/mindmap_core/src/width.rs`, i comandi `set_text_width` e `preview_text_width` (anteprima durante il trascinamento, senza undo) in `crates/mindmap_api/src/width.rs`.
-* Dimensione di tutti i testi con un solo comando, "Text size" nella barra in alto (campo `text_size` della mappa, 20 se manca). Porta tutti i testi, idee centrali e singole parole comprese, esattamente a quella misura, da 8 a 80. La logica sta in `crates/mindmap_core/src/text_size.rs`, il comando è `set_text_size`.
+* Dimensione di tutti i testi con un solo comando, "Text size" nel pannello Map style (campo `text_size` della mappa, 20 se manca). Porta tutti i testi, idee centrali e singole parole comprese, esattamente a quella misura, da 8 a 80. La logica sta in `crates/mindmap_core/src/text_size.rs`, il comando è `set_text_size`.
 * Ripulisci toglie spostamenti e curve fatti a mano ma mantiene l'ordine in cui si vedono i rami fratelli, dall'alto in basso su ogni lato (`order_by_height` in `crates/mindmap_core/src/branches.rs`).
+* Menu ordinati per argomento: File, Insert e pannello Map style nella barra in alto; pannelli Text, Shape e Branch e menu Add nella barra formato. Un pulsante con `data-popup` apre il riquadro con quell'id (`setPopup` in `ui/app.js`): con `role="menu"` si chiude dopo una scelta, altrimenti resta aperto. I comandi nuovi sull'aspetto della mappa vanno in Map style. Il test `crates/mindmap_api/tests/ui.rs` controlla che pagina e script vadano d'accordo.
+* Sfondo del canvas: colore (campo `canvas`, assente se automatico) e trama (campo `pattern`). La logica sta in `crates/mindmap_core/src/canvas.rs`, che dà anche il colore del testo e il disegno della trama, usato uguale da UI ed export SVG. Il comando è `set_canvas`.
 
-Prossimo:
+Prossimo, in quest'ordine:
 
-* Spunte attività, etichette sui rami.
-* Temi, cursore spessore ramo, ombre, sfondo, auto focus.
+* Temi, cursore spessore ramo, ombre, etichette sui rami.
+* Poi spunte attività e auto focus.
 
 Più avanti: export PNG e PDF, template, cartelle.
 
@@ -66,6 +68,6 @@ Non previsto per ora: task board, whiteboard, idee con AI, collaborazione.
 ## Come riprendere
 
 1. Apri la cartella del progetto con Claude. `CLAUDE.md` viene letto da solo e importa piano, specifica e questo file.
-2. Esegui `cargo test` e controlla che i 239 test passino, oppure guarda la CI su GitHub.
+2. Esegui `cargo test` e controlla che i 246 test passino, oppure guarda la CI su GitHub.
 3. Avvia il dev server e apri la UI nel browser.
 4. Parti dal primo punto di "Prossimo".

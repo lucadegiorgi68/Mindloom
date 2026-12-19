@@ -8,6 +8,17 @@ swell and drift slightly (deterministically, so a map always looks the same),
 labels ride on underlines that continue the branch, and the central idea is a
 hand drawn marker frame whose stroke overshoots its start.
 
+## Menus
+
+The toolbar keeps in sight what is used all the time. The rest is in the File and
+Insert menus and in the Map style panel, which has layout, size of all the text and
+light or dark, background and pattern. With a node selected, the format bar has the Text, Shape and Branch
+panels and the Add menu (image, icon, note, web address).
+
+Menus close after a choice. Panels stay open while you work on the map, until you
+press their button again or Esc. From the keyboard, F10 goes to the toolbar and
+then to the format bar, and the arrows move from there.
+
 ## Links
 
 Select a node and press `L` (or the Link button), then click another node to
@@ -38,14 +49,15 @@ While editing, select words and use the bar under the editor, or Ctrl or Cmd
 with B, I and U: bold, italic, underline, strikethrough, bulleted and numbered
 lists. In a list Enter starts the next item, and on an empty item it ends the
 list; elsewhere Enter adds a sibling and Shift+Enter a new line. With a node
-only selected, the same buttons of the format bar act on its whole text.
+only selected, the same buttons of the format bar and of its Text panel act on its
+whole text.
 
 The same bar sets the font and the size of the selected words, or of what you
 type next, and aligns the lines the selection touches to the left, centre or
 right. In the format bar, font and alignment apply to the whole text, and A- and
 A+ change every size by the same amount, so larger words stay larger.
 
-The Background button of the format bar puts a colour behind the text, from a
+Background, in the Text panel, puts a colour behind the text, from a
 set of soft colours or of your choice, or takes it away. The text turns dark or
 light to stay readable.
 
@@ -65,7 +77,7 @@ in the `.mindloom` file and drawn in the SVG export.
 
 ## Size of all the text
 
-Text size, in the toolbar, gives every text of the map the same size: A- and A+
+Text size, in the Map style panel, gives every text of the map the same size: A- and A+
 change the number by 2, from 8 to 80, and all the texts take it, central ideas and
 larger words included. Formulas and icons follow, and new nodes get that size. Each
 press is one undo step. A new map starts with text at 20 and a larger central idea.
@@ -83,7 +95,7 @@ work while editing too, and the text being typed is included in the save.
 A save replaces the file only once it is completely written, and asks first if
 something else changed the file in the meantime. While there are unsaved changes
 a recovery copy is kept in the app's data folder, every couple of seconds; after
-a crash it is offered at the next start. Recent, next to Open, lists the last
+a crash it is offered at the next start. Recent, in the File menu, lists the last
 ten files.
 
 In the browser of the dev server there are no files: saving is a download, and
@@ -116,7 +128,7 @@ system font; outside the formula they use the font of the node.
 ## Develop
 
 ```
-cargo test                                              # 239 tests
+cargo test                                              # 246 tests
 cargo run -p mindmap_api --example dev_server           # UI at http://127.0.0.1:5173
 cargo run -p mindmap_io --example sample -- out.svg     # render a sample map
 ```
@@ -161,21 +173,28 @@ programs receive an indented outline.
 
 ## Layout and branches
 
-New maps are radial: the main branches go all around the central idea. The Radial
-button of the toolbar switches the map to two columns and back; older maps open
+New maps are radial: the main branches go all around the central idea. The Map
+style panel switches the map to two columns and back; older maps open
 in columns, as they were.
 
 Select a node and drag one of the two dots on its branch to bend it; a double
-click on a dot gives the automatic curve back. The format bar draws a branch, with
+click on a dot gives the automatic curve back. The Branch panel draws a branch, with
 everything under it, as organic, dotted or straight. Clean up removes all the
 moves and bends made by hand, and keeps the order in which you see the branches.
 
+## Background
+
+In the Map style panel, Background gives the canvas a soft colour, light or dark, or
+one of your choice; Auto goes back to the ground of Light or Dark. The text turns
+dark or light to stay readable. Pattern adds faint dots, lines or squares. Both are
+saved in the `.mindloom` file and drawn in the SVG export.
+
 ## Fills and icons
 
-A node with a frame can be filled from the format bar: empty, a soft tint or the
+A node with a frame can be filled from the Shape panel: empty, a soft tint or the
 full colour of the node. The text turns dark or light to stay readable.
 
-The Icon button puts an icon beside the text, or above it, in three sizes. There
+Icon, in the Add menu, puts an icon beside the text, or above it, in three sizes. There
 are 126, in groups, with a search by name. Without text the node is just the
 icon. A node has either a picture or an icon.
 
@@ -185,9 +204,9 @@ name in a group of `crates/mindmap_core/src/icons.rs`.
 
 ## Notes and web links
 
-The Note button of the format bar, or `N`, opens a panel for the note of the
+Note, in the Add menu, or `N`, opens a panel for the note of the
 selected node: plain text, kept by itself when you close the panel or go to
-another node. The Web button, or `K`, gives the node a web or mail address.
+another node. Web address, or `K`, gives the node a web or mail address.
 
 A node shows a small sign for each, after its text. Rest the pointer on it to
 read the note or the address, click it to open them. Addresses open in the
@@ -204,9 +223,9 @@ closes the box.
 
 ## Pictures
 
-A picture can be a node of the tree (toolbar "Image node", key I, or drop a file on a node) or
-sit on the canvas on its own (toolbar "Free image", key Shift+I, or drop a file on empty canvas). Pasting an image from the clipboard asks which of the two you want (N node, F free image, Esc cancel). A node
-can also take a picture on top of its text with the "Image" button of the format bar, and the text then
+A picture can be a node of the tree (Insert, "Image node", key I, or drop a file on a node) or
+sit on the canvas on its own (Insert, "Free image", key Shift+I, or drop a file on empty canvas). Pasting an image from the clipboard asks which of the two you want (N node, F free image, Esc cancel). A node
+can also take a picture on top of its text with "Image" in the Add menu, and the text then
 becomes the caption. Drag a corner dot, or use the Size slider, to resize; the proportions are kept.
 PNG, JPEG, GIF, WebP and SVG are accepted. Big bitmaps are scaled down to 1600 px on the longest side.
 Pictures are stored once inside the `.mindloom` file (identical ones are shared, unused ones are dropped

@@ -9,6 +9,7 @@ mod search;
 mod width;
 pub use mindmap_io::files::write_file;
 
+use mindmap_core::canvas::is_hex;
 use mindmap_core::content::{self, Formula, Segment};
 use mindmap_core::rich::{self, Align, Line, ListKind, MAX_SIZE, MIN_SIZE};
 use mindmap_core::{build_scene, Document, LinkArrow, LinkStyle, MindMap, Shape};
@@ -24,10 +25,6 @@ fn id(args: &Value, key: &str) -> Result<u64, String> {
     args.get(key)
         .and_then(Value::as_u64)
         .ok_or_else(|| format!("missing '{key}'"))
-}
-
-fn is_hex(c: &str) -> bool {
-    c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|h| h.is_ascii_hexdigit())
 }
 
 fn text<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -527,6 +524,21 @@ impl Session {
                     m.dark_mode = on;
                     Some(())
                 });
+            }
+            "set_canvas" => {
+                // What is missing stays as it is; a null `color` is that of the mode.
+                let color = match a.get("color") {
+                    None => self.doc.map.canvas.clone(),
+                    Some(Value::Null) => None,
+                    Some(Value::String(c)) if is_hex(c) => Some(c.clone()),
+                    Some(_) => return Err("colour must look like #rrggbb".into()),
+                };
+                let pattern = match a.get("pattern") {
+                    None => self.doc.map.pattern,
+                    Some(_) => branches::choice(a, "pattern")?,
+                };
+                self.doc
+                    .edit(|m| m.set_canvas(color, pattern).then_some(()));
             }
             "undo" => {
                 self.doc.undo();

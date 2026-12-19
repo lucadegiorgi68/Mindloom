@@ -9,11 +9,8 @@
 <body>
 <header id="toolbar">
   <div class="group">
-    <button id="b-new" title="New map (Ctrl+N)">New</button>
-    <button id="b-open" title="Open (Ctrl+O)">Open</button>
-    <select id="b-recent" title="Files opened or saved lately" hidden></select>
+    <button class="drop" data-popup="menu-file" title="New, open, save as, import, export">File</button>
     <button id="b-save" title="Save (Ctrl+S)">Save</button>
-    <button id="b-save-as" title="Save in another file (Ctrl+Shift+S)" hidden>Save as</button>
   </div>
   <div class="group">
     <button id="b-undo" title="Undo (Ctrl+Z)">Undo</button>
@@ -21,88 +18,134 @@
   </div>
   <div class="group">
     <button id="b-child" title="Add child (Tab)">Add branch</button>
-    <button id="b-sibling" title="Add sibling (Enter)">Add sibling</button>
-    <button id="b-central" title="Add another central idea, a second tree on this map (C)">Add central idea</button>
-    <button id="b-delete" title="Delete (Delete)">Delete</button>
-    <button id="b-fold" title="Collapse or expand (Space)">Fold</button>
     <button id="b-link" title="Link the selected node to another node (L)">Link</button>
+    <button class="drop" data-popup="menu-insert" title="Siblings, central ideas and pictures">Insert</button>
   </div>
   <div class="group">
-    <button id="b-img-node" title="Add a picture as a new node under the selected one (I)">Image node</button>
-    <button id="b-img-free" title="Place a picture on the canvas on its own (Shift+I)">Free image</button>
-  </div>
-  <div class="group">
-    <button id="b-layout" title="Main branches all around the central idea, or in two columns">Radial</button>
+    <button class="drop" data-popup="panel-map" title="How the whole map looks">Map style</button>
     <button id="b-clean" title="Remove moves and bends made by hand, keeping the order you see">Clean up</button>
     <button id="b-fit" title="Fit map to window (Ctrl+0)">Fit</button>
     <button id="b-search" title="Find words in texts, notes and addresses (Ctrl+F)">Search</button>
-    <button id="b-dark" title="Toggle dark mode">Dark</button>
-  </div>
-  <div class="group" id="textsize" role="group" aria-label="Size of all the text">
-    <span>Text size</span>
-    <button id="t-smaller" aria-label="Smaller text in the whole map">A-</button>
-    <output id="t-size"></output>
-    <button id="t-bigger" aria-label="Larger text in the whole map">A+</button>
-  </div>
-  <div class="group">
-    <select id="b-export" title="Export">
-      <option value="">Export...</option>
-      <option value="svg">SVG image</option>
-      <option value="markdown">Markdown outline</option>
-      <option value="opml">OPML outline</option>
-    </select>
-    <button id="b-import" title="Import an OPML outline">Import OPML</button>
   </div>
   <span id="title"></span>
 </header>
 
-<svg id="canvas" xmlns="http://www.w3.org/2000/svg"><g id="world"></g></svg>
+<div id="menu-file" class="popup" role="menu" aria-label="File" tabindex="-1" hidden>
+  <button id="b-new" role="menuitem">New<kbd>Ctrl+N</kbd></button>
+  <button id="b-open" role="menuitem">Open<kbd>Ctrl+O</kbd></button>
+  <button id="b-save-as" role="menuitem" hidden>Save as<kbd>Ctrl+Shift+S</kbd></button>
+  <hr>
+  <button id="b-import" role="menuitem">Import OPML outline</button>
+  <button data-export="svg" role="menuitem">Export SVG image</button>
+  <button data-export="markdown" role="menuitem">Export Markdown outline</button>
+  <button data-export="opml" role="menuitem">Export OPML outline</button>
+  <div id="recent" role="group" aria-label="Recent files" hidden></div>
+</div>
 
-<div id="formatbar" hidden>
-  <div id="swatches"></div>
-  <input type="color" id="f-color" title="Custom colour">
+<div id="menu-insert" class="popup" role="menu" aria-label="Insert" tabindex="-1" hidden>
+  <button id="b-sibling" role="menuitem" title="A branch beside the selected one">Sibling<kbd>Enter</kbd></button>
+  <button id="b-central" role="menuitem" title="A second tree on this map">Central idea<kbd>C</kbd></button>
+  <hr>
+  <button id="b-img-node" role="menuitem" title="A picture as a new node under the selected one">Image node<kbd>I</kbd></button>
+  <button id="b-img-free" role="menuitem" title="A picture on the canvas on its own">Free image<kbd>Shift+I</kbd></button>
+</div>
+
+<div id="panel-map" class="popup" role="group" aria-label="Map style" hidden>
+  <div class="prow"><span>Layout</span>
+    <button data-layout="Radial" title="Main branches all around the central idea">Radial</button>
+    <button data-layout="Columns" title="Main branches in two columns">Columns</button>
+  </div>
+  <div class="prow" role="group" aria-label="Size of all the text"><span>Text size</span>
+    <button id="t-smaller" aria-label="Smaller text in the whole map">A-</button>
+    <output id="t-size"></output>
+    <button id="t-bigger" aria-label="Larger text in the whole map">A+</button>
+  </div>
+  <div class="prow"><span>Colours</span>
+    <button data-dark="false" title="Light canvas">Light</button>
+    <button data-dark="true" title="Dark canvas">Dark</button>
+  </div>
+  <div class="prow"><span>Background</span>
+    <button id="cv-auto" title="The colour that goes with Light or Dark">Auto</button>
+    <div id="cv-swatches" class="swatches"></div>
+    <input type="color" id="cv-color" title="Custom colour of the canvas">
+  </div>
+  <div class="prow pics"><span>Pattern</span>
+    <button data-pattern="None" title="No pattern"><svg viewBox="0 0 28 16"><rect x="4" y="2" width="20" height="12" rx="2"/></svg></button>
+    <button data-pattern="Dots" title="Dots"><svg viewBox="0 0 28 16"><path d="M7 4 H7 M14 4 H14 M21 4 H21 M7 12 H7 M14 12 H14 M21 12 H21" stroke-width="3"/></svg></button>
+    <button data-pattern="Lines" title="Lines"><svg viewBox="0 0 28 16"><path d="M4 3 H24 M4 8 H24 M4 13 H24" stroke-width="1.5"/></svg></button>
+    <button data-pattern="Grid" title="Squares"><svg viewBox="0 0 28 16"><path d="M4 4.5 H24 M4 11.5 H24 M8 1 V15 M14 1 V15 M20 1 V15" stroke-width="1.5"/></svg></button>
+  </div>
+</div>
+
+<svg id="canvas" xmlns="http://www.w3.org/2000/svg"><defs><pattern id="tile" patternUnits="userSpaceOnUse"></pattern></defs><rect id="ground" width="100%" height="100%" fill="url(#tile)" pointer-events="none" hidden/><g id="world"></g></svg>
+
+<div id="formatbar" role="group" aria-label="Selected node" hidden>
   <select id="f-font" title="Font"></select>
-  <div id="shapes" title="Shape">
+  <button id="f-smaller" title="Smaller text">A-</button>
+  <button id="f-bigger" title="Larger text">A+</button>
+  <button id="f-bold" title="Bold (Ctrl+B)"><b>B</b></button>
+  <button id="f-italic" title="Italic (Ctrl+I)"><i>I</i></button>
+  <button class="drop" data-popup="panel-text" title="Underline, lists, alignment and background of the text">Text</button>
+  <span class="split"></span>
+  <button class="drop" data-popup="panel-shape" title="Frame and fill">Shape</button>
+  <button class="drop" data-popup="panel-branch" title="Colour and line of the branch"><i id="f-dot"></i>Branch</button>
+  <button class="drop" data-popup="menu-add" id="f-add" title="Picture, icon, note or web address">Add</button>
+  <span class="split"></span>
+  <button id="b-fold" title="Collapse or expand (Space)">Fold</button>
+  <button id="b-delete" title="Delete (Delete)">Delete</button>
+</div>
+
+<div id="panel-text" class="popup above" role="group" aria-label="Text" hidden>
+  <div class="prow"><span>Style</span>
+    <button id="f-underline" title="Underline (Ctrl+U)"><u>U</u></button>
+    <button id="f-strike" title="Strikethrough"><s>S</s></button>
+    <button id="f-bullet" class="ico" title="Bulleted list"><svg viewBox="0 0 20 16"><path d="M8 3 H18 M8 8 H18 M8 13 H18"/><path class="dots" d="M3 3 H3 M3 8 H3 M3 13 H3"/></svg></button>
+    <button id="f-number" class="ico" title="Numbered list"><svg viewBox="0 0 20 16"><path d="M9 3 H18 M9 13 H18"/><text x="1" y="6">1</text><text x="1" y="16">2</text></svg></button>
+  </div>
+  <div class="prow" id="f-align"><span>Align</span>
+    <button data-align="Left" class="ico" title="Align the lines to the left"><svg viewBox="0 0 20 16"><path d="M2 3 H18 M2 8 H12 M2 13 H15"/></svg></button>
+    <button data-align="Center" class="ico" title="Centre the lines"><svg viewBox="0 0 20 16"><path d="M2 3 H18 M5 8 H15 M3.5 13 H16.5"/></svg></button>
+    <button data-align="Right" class="ico" title="Align the lines to the right"><svg viewBox="0 0 20 16"><path d="M2 3 H18 M8 8 H18 M5 13 H18"/></svg></button>
+  </div>
+  <div class="prow"><span>Background</span>
+    <button id="bg-none" title="No background">None</button>
+    <div id="bg-swatches" class="swatches"></div>
+    <input type="color" id="bg-color" title="Custom background colour">
+  </div>
+</div>
+
+<div id="panel-shape" class="popup above" role="group" aria-label="Shape" hidden>
+  <div class="prow pics" id="shapes"><span>Frame</span>
     <button data-shape="None" title="Text only"><svg viewBox="0 0 28 20"><path d="M3 15 H25" stroke-width="2.5"/><text x="14" y="12" text-anchor="middle" font-size="11" stroke="none">Aa</text></svg></button>
     <button data-shape="RoundedBox" title="Box"><svg viewBox="0 0 28 20"><rect x="3" y="3" width="22" height="14" rx="5"/></svg></button>
     <button data-shape="Cloud" title="Cloud"><svg viewBox="0 0 28 20"><path d="M7 16 C2 16 2 9 7 9 C7 3 15 2 17 7 C22 4 26 9 22 12 C26 15 22 17 19 16 Z"/></svg></button>
     <button data-shape="Bubble" title="Speech bubble"><svg viewBox="0 0 28 20"><path d="M6 3 H22 A4 4 0 0 1 26 7 V10 A4 4 0 0 1 22 14 H11 L6 18 L7 14 H6 A4 4 0 0 1 2 10 V7 A4 4 0 0 1 6 3 Z"/></svg></button>
     <button data-shape="Marker" title="Marker frame"><svg viewBox="0 0 28 20"><path d="M4 5 C10 2 18 3 24 4 C27 8 26 13 24 16 C17 18 10 17 4 16 C2 12 3 8 5 5 C8 3 12 4 15 4" stroke-width="3"/></svg></button>
   </div>
-  <div class="seg" id="f-fill">
+  <div class="prow pics" id="f-fill"><span>Fill</span>
     <button data-fill="None" title="Empty frame"><svg viewBox="0 0 28 16"><rect x="4" y="2" width="20" height="12" rx="4"/></svg></button>
     <button data-fill="Soft" title="Frame filled with a light tint"><svg viewBox="0 0 28 16"><rect x="4" y="2" width="20" height="12" rx="4" class="tint"/></svg></button>
     <button data-fill="Solid" title="Frame filled with the colour of the node"><svg viewBox="0 0 28 16"><rect x="4" y="2" width="20" height="12" rx="4" class="head"/></svg></button>
   </div>
-  <div class="seg" id="f-branch">
+</div>
+
+<div id="panel-branch" class="popup above" role="group" aria-label="Branch" hidden>
+  <div class="prow"><span>Colour</span>
+    <div id="swatches" class="swatches"></div>
+    <input type="color" id="f-color" title="Custom colour">
+  </div>
+  <div class="prow pics" id="f-branch"><span>Line</span>
     <button data-style="Organic" title="Branch from thick to thin"><svg viewBox="0 0 28 16"><path class="head" d="M2 2 C12 2 14 12 26 12 C14 14 10 8 2 8 Z"/></svg></button>
     <button data-style="Dotted" title="Dotted branch"><svg viewBox="0 0 28 16"><path d="M3 4 C12 4 15 12 25 12" stroke-width="3" stroke-dasharray="0.1 5"/></svg></button>
     <button data-style="Straight" title="Straight branch"><svg viewBox="0 0 28 16"><path class="head" d="M2 2 L26 12 L2 7 Z"/></svg></button>
   </div>
-  <button id="f-image" title="Put a picture in this node">Image</button>
-  <button id="f-icon" title="Put an icon beside the text">Icon</button>
-  <button id="f-note" title="Note of this node (N)">Note</button>
-  <button id="f-web" title="Web address of this node (K)">Web</button>
-  <button id="f-bold" title="Bold"><b>B</b></button>
-  <button id="f-italic" title="Italic"><i>I</i></button>
-  <button id="f-underline" title="Underline"><u>U</u></button>
-  <button id="f-strike" title="Strikethrough"><s>S</s></button>
-  <button id="f-bullet" class="ico" title="Bulleted list"><svg viewBox="0 0 20 16"><path d="M8 3 H18 M8 8 H18 M8 13 H18"/><path class="dots" d="M3 3 H3 M3 8 H3 M3 13 H3"/></svg></button>
-  <button id="f-number" class="ico" title="Numbered list"><svg viewBox="0 0 20 16"><path d="M9 3 H18 M9 13 H18"/><text x="1" y="6">1</text><text x="1" y="16">2</text></svg></button>
-  <div id="f-align" title="Alignment of every line">
-    <button data-align="Left" class="ico" title="Align the lines to the left"><svg viewBox="0 0 20 16"><path d="M2 3 H18 M2 8 H12 M2 13 H15"/></svg></button>
-    <button data-align="Center" class="ico" title="Centre the lines"><svg viewBox="0 0 20 16"><path d="M2 3 H18 M5 8 H15 M3.5 13 H16.5"/></svg></button>
-    <button data-align="Right" class="ico" title="Align the lines to the right"><svg viewBox="0 0 20 16"><path d="M2 3 H18 M8 8 H18 M5 13 H18"/></svg></button>
-  </div>
-  <button id="f-background" title="Colour behind the text">Background</button>
-  <button id="f-smaller" title="Smaller text">A-</button>
-  <button id="f-bigger" title="Larger text">A+</button>
 </div>
 
-<div id="bgpick" hidden>
-  <button id="bg-none" title="No background">None</button>
-  <div id="bg-swatches"></div>
-  <input type="color" id="bg-color" title="Custom background colour">
+<div id="menu-add" class="popup above" role="menu" aria-label="Add to the node" tabindex="-1" hidden>
+  <button id="f-image" role="menuitem" title="Put a picture in this node">Image</button>
+  <button id="f-icon" role="menuitem" title="Put an icon beside the text">Icon</button>
+  <button id="f-note" role="menuitem" title="Note of this node">Note<kbd>N</kbd></button>
+  <button id="f-web" role="menuitem" title="Web address of this node">Web address<kbd>K</kbd></button>
 </div>
 
 <div id="iconpick" hidden>
@@ -208,7 +251,7 @@
 <div id="toast" hidden></div>
 <input type="file" id="file-input" hidden>
 <input type="file" id="img-input" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" hidden>
-<div id="help">Tab: add branch &nbsp; Enter: sibling &nbsp; C: second central idea &nbsp; F2 or double click: edit, with formatting, lists and formulas &nbsp; Drag: move &nbsp; Drag a dot on a branch: bend it, double click: undo the bend &nbsp; Shift+drop on a node: re-parent &nbsp; Arrows: select &nbsp; Alt+arrows: change order or side &nbsp; Ctrl+C, X, V, D: copy, cut, paste, duplicate a branch &nbsp; L: link two nodes &nbsp; Ctrl+F: search &nbsp; N: note &nbsp; K: web address &nbsp; I: picture node &nbsp; Shift+I: free picture, or paste or drop an image &nbsp; Drag a corner dot to resize a picture &nbsp; Wheel: zoom &nbsp; Drag background: pan &nbsp; Select a link: drag its dot to bend, drag an end onto another node to reattach</div>
+<div id="help">Tab: add branch &nbsp; Enter: sibling &nbsp; C: second central idea &nbsp; F2 or double click: edit, with formatting, lists and formulas &nbsp; Drag: move &nbsp; Drag a dot on a branch: bend it, double click: undo the bend &nbsp; Shift+drop on a node: re-parent &nbsp; Arrows: select &nbsp; Alt+arrows: change order or side &nbsp; Ctrl+C, X, V, D: copy, cut, paste, duplicate a branch &nbsp; L: link two nodes &nbsp; Ctrl+F: search &nbsp; N: note &nbsp; K: web address &nbsp; I: picture node &nbsp; Shift+I: free picture, or paste or drop an image &nbsp; Drag a corner dot to resize a picture &nbsp; F10: menus &nbsp; Wheel: zoom &nbsp; Drag background: pan &nbsp; Select a link: drag its dot to bend, drag an end onto another node to reattach</div>
 <script src="app.js"></script>
 </body>
 </html>
