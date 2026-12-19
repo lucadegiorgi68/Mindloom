@@ -265,6 +265,14 @@ Radial layout
 * Changing layout is one undo step. Moves by hand are kept, measured from the new
   automatic places; Clean up removes them.
 
+Clean up
+* Clean up removes all the moves and bends made by hand, but keeps the order in
+  which the branches are seen: at every level, siblings on the same side are put
+  in order from top to bottom as they are on the canvas, then go to their
+  automatic places. It is one undo step.
+* Without moves by hand the order does not change. Branches hidden by a fold keep
+  the order they had. Sides and the order of the central ideas do not change.
+
 Control points
 * With a node selected, the branch that reaches it shows two dots, one near its
   start and one near its end. Dragging a dot bends the branch; the two ends and
