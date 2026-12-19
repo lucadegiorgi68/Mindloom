@@ -5,7 +5,7 @@ use mindmap_core::content::{self, Piece, Run, Segment};
 use mindmap_core::rich::{self, ListKind, Marks};
 use mindmap_core::{
     build_scene, icons, notes,
-    scene::{Scene, SceneIcon, SceneSign, SignKind},
+    scene::{Scene, SceneIcon, SceneNode, SceneSign, SignKind},
     BranchStyle, FormulaRender, ImageAsset, LinkStyle, MindMap, Node,
     Shape,
 };
@@ -91,12 +91,45 @@ pub fn scene_to_svg(scene: &Scene) -> String {
     scene_to_svg_with(scene, &BTreeMap::new(), &BTreeMap::new())
 }
 
+/// The attribute that gives an element its shadow, if it has one.
+fn filter_of(shadow: &Option<String>) -> String {
+    let name = shadow.as_ref();
+    name.map_or(String::new(), |s| format!(" filter=\"url(#{s})\""))
+}
+
+/// The frame of a node, as an SVG element without the end of its tag. Empty
+/// without a frame.
+fn frame_tag(n: &SceneNode) -> String {
+    let r = n.rect;
+    let path = |d: &str, more: &str| {
+        format!(
+            "<path transform=\"translate({:.1} {:.1})\" d=\"{d}\"{more}",
+            r.cx, r.cy
+        )
+    };
+    match n.shape {
+        Shape::Marker => path(
+            &n.frame,
+            " stroke-linecap=\"round\" stroke-linejoin=\"round\"",
+        ),
+        Shape::RoundedBox => format!(
+            "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" rx=\"14\"",
+            r.left(),
+            r.top(),
+            r.w,
+            r.h
+        ),
+        Shape::Cloud | Shape::Bubble => n.shape_path.as_ref().map_or(String::new(), |d| path(d, "")),
+        Shape::None => String::new(),
+    }
+}
+
 /// One embedded picture, as an SVG element. Empty if the asset is unknown.
-fn image_tag(assets: &BTreeMap<u64, ImageAsset>, asset: u64, r: &mindmap_core::Rect) -> String {
+fn image_tag(assets: &BTreeMap<u64, ImageAsset>, asset: u64, r: &mindmap_core::Rect, shadow: &Option<String>) -> String {
     match assets.get(&asset) {
         Some(a) => format!(
-            "<image href=\"data:{};base64,{}\" x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" preserveAspectRatio=\"none\"/>",
-            a.mime, a.data, r.left(), r.top(), r.w, r.h
+            "<image href=\"data:{};base64,{}\" x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" preserveAspectRatio=\"none\"{}/>",
+            a.mime, a.data, r.left(), r.top(), r.w, r.h, filter_of(shadow)
         ),
         None => String::new(),
     }
@@ -169,6 +202,9 @@ pub fn scene_to_svg_with(
             canvas.tile_size, canvas.tile, b.left() - pad, b.top() - pad
         );
     }
+    if !scene.shadows.filters.is_empty() {
+        let _ = write!(s, "<defs>{}</defs>", scene.shadows.filters);
+    }
     for br in &scene.branches {
         match br.style {
             BranchStyle::Dotted => {
@@ -188,7 +224,7 @@ pub fn scene_to_svg_with(
         }
     }
     for f in &scene.images {
-        s.push_str(&image_tag(assets, f.asset, &f.rect));
+        s.push_str(&image_tag(assets, f.asset, &f.rect, &f.shadow));
     }
     for l in &scene.links {
         let dash = if l.style == LinkStyle::Dashed {
@@ -220,36 +256,27 @@ pub fn scene_to_svg_with(
         }
     }
     for n in &scene.nodes {
-        let r = n.rect;
-        let fill = n.fill.as_ref().map_or("none".to_string(), |f| esc(&f.color));
-        match n.shape {
-            Shape::Marker => {
+        let frame = frame_tag(n);
+        if !frame.is_empty() {
+            let width = if n.shape == Shape::Marker { 8 } else { 3 };
+            // The copy is a little smaller, so no gap shows around the frame.
+            if n.shadow.is_some() {
                 let _ = write!(
                     s,
-                    "<path transform=\"translate({:.1} {:.1})\" d=\"{}\" fill=\"{fill}\" stroke=\"{}\" stroke-width=\"8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
-                    r.cx, r.cy, n.frame, n.color
+                    "{frame} fill=\"#000000\" stroke=\"#000000\" stroke-width=\"{}\"{}/>",
+                    width - 2,
+                    filter_of(&n.shadow)
                 );
             }
-            Shape::RoundedBox => {
-                let _ = write!(
-                    s,
-                    "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" rx=\"14\" fill=\"{fill}\" stroke=\"{}\" stroke-width=\"3\"/>",
-                    r.left(), r.top(), r.w, r.h, n.color
-                );
-            }
-            Shape::Cloud | Shape::Bubble => {
-                if let Some(c) = &n.shape_path {
-                    let _ = write!(
-                        s,
-                        "<path transform=\"translate({:.1} {:.1})\" d=\"{}\" fill=\"{fill}\" stroke=\"{}\" stroke-width=\"3\"/>",
-                        r.cx, r.cy, c, n.color
-                    );
-                }
-            }
-            Shape::None => {}
+            let fill = n.fill.as_ref().map_or("none".to_string(), |f| esc(&f.color));
+            let _ = write!(
+                s,
+                "{frame} fill=\"{fill}\" stroke=\"{}\" stroke-width=\"{width}\"/>",
+                n.color
+            );
         }
         if let Some(img) = &n.image {
-            s.push_str(&image_tag(assets, img.asset, &img.rect));
+            s.push_str(&image_tag(assets, img.asset, &img.rect, &img.shadow));
         }
         if let Some(icon) = &n.icon {
             s.push_str(&icon_tag(icon));
@@ -262,8 +289,8 @@ pub fn scene_to_svg_with(
             fg = &b.text_color;
             let _ = write!(
                 s,
-                "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" rx=\"6\" fill=\"{}\"/>",
-                b.rect.left(), b.rect.top(), b.rect.w, b.rect.h, esc(&b.color)
+                "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" rx=\"6\" fill=\"{}\"{}/>",
+                b.rect.left(), b.rect.top(), b.rect.w, b.rect.h, esc(&b.color), filter_of(&b.shadow)
             );
         }
         let mut label = |x: f32,

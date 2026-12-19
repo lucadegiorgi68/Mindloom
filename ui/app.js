@@ -110,6 +110,8 @@ function render() {
   for (const b of document.querySelectorAll('[data-layout]')) b.classList.toggle('on', b.dataset.layout === S.layout);
   drawCanvas();
   drawTheme();
+  $('shades').innerHTML = S.scene.shadows.filters;
+  for (const b of document.querySelectorAll('[data-shadows]')) b.classList.toggle('on', b.dataset.shadows === S.scene.shadows.kind);
   const { size, least, most } = S.text_size;
   $('t-size').textContent = tidySize(size);
   $('t-smaller').disabled = size <= least;
@@ -153,24 +155,30 @@ function render() {
   if (search.open && search.seen !== S) refreshSearch({ keep: true });
 }
 
+// The attribute that gives an element its shadow, if it has one.
+const shaded = (name) => (name ? { filter: `url(#${name})` } : {});
+
 function drawNode(n) {
   const r = n.rect, fill = n.fill ? n.fill.color : 'none';
   const g = el('g', { 'data-id': n.id }, world);
   el('rect', { x: r.cx - r.w / 2 - 4, y: r.cy - r.h / 2 - 4, width: r.w + 8, height: r.h + 8, class: 'hit',
     'data-id': n.id }, g);
-  if (n.shape === 'Marker') {
-    el('path', { transform: `translate(${r.cx} ${r.cy})`, d: n.frame, fill, stroke: n.color,
-      'stroke-width': 8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'pointer-events': 'none' }, g);
-  } else if (n.shape === 'RoundedBox') {
-    el('rect', { x: r.cx - r.w / 2, y: r.cy - r.h / 2, width: r.w, height: r.h, rx: 14, fill,
-      stroke: n.color, 'stroke-width': 3, 'pointer-events': 'none' }, g);
-  } else if ((n.shape === 'Cloud' || n.shape === 'Bubble') && n.shape_path) {
-    el('path', { transform: `translate(${r.cx} ${r.cy})`, d: n.shape_path, fill, stroke: n.color,
-      'stroke-width': 3, 'pointer-events': 'none' }, g);
+  const at = { transform: `translate(${r.cx} ${r.cy})` };
+  const frame = n.shape === 'Marker' ? ['path', { ...at, d: n.frame, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]
+    : n.shape === 'RoundedBox' ? ['rect', { x: r.cx - r.w / 2, y: r.cy - r.h / 2, width: r.w, height: r.h, rx: 14 }]
+    : n.shape_path ? ['path', { ...at, d: n.shape_path }] : null;
+  if (frame) {
+    const [tag, shape] = frame, width = n.shape === 'Marker' ? 8 : 3;
+    // The copy that casts the shadow is a little smaller, so no gap shows around the frame.
+    if (n.shadow) {
+      el(tag, { ...shape, fill: '#000', stroke: '#000', 'stroke-width': width - 2, 'pointer-events': 'none',
+        ...shaded(n.shadow) }, g);
+    }
+    el(tag, { ...shape, fill, stroke: n.color, 'stroke-width': width, 'pointer-events': 'none' }, g);
   }
   if (n.image) {
     const i = n.image.rect, href = assetHref(n.image.asset, n.image.key);
-    const box = { x: i.cx - i.w / 2, y: i.cy - i.h / 2, width: i.w, height: i.h, 'pointer-events': 'none' };
+    const box = { x: i.cx - i.w / 2, y: i.cy - i.h / 2, width: i.w, height: i.h, 'pointer-events': 'none', ...shaded(n.image.shadow) };
     if (href) el('image', { ...box, href, preserveAspectRatio: 'none', 'data-nimg': n.id }, g);
     else el('rect', { ...box, class: 'imgph', 'data-nimg': n.id }, g);
   }
@@ -182,7 +190,7 @@ function drawNode(n) {
   if (bg) {
     const b = bg.rect;
     el('rect', { class: 'textbg', x: b.cx - b.w / 2, y: b.cy - b.h / 2, width: b.w, height: b.h, rx: 6,
-      fill: bg.color, 'pointer-events': 'none' }, g);
+      fill: bg.color, 'pointer-events': 'none', ...shaded(bg.shadow) }, g);
   }
   const label = (x, y, anchor, line, m, stack = n.font_stack, size = n.font_size) => {
     const t = el('text', { x, y, 'text-anchor': anchor, 'font-family': stack, 'font-size': size,
@@ -590,7 +598,8 @@ function assetHref(asset, key) {
 function drawFreeImages() {
   for (const f of S.scene.images) {
     const r = f.rect, href = assetHref(f.asset, f.key);
-    const box = { x: r.cx - r.w / 2, y: r.cy - r.h / 2, width: r.w, height: r.h, 'data-fid': f.id, 'data-fimg': f.id };
+    const box = { x: r.cx - r.w / 2, y: r.cy - r.h / 2, width: r.w, height: r.h, 'data-fid': f.id, 'data-fimg': f.id,
+      ...shaded(f.shadow) };
     if (href) el('image', { ...box, href, preserveAspectRatio: 'none', class: 'fimg' }, world);
     else el('rect', { ...box, class: 'imgph fimg' }, world);
   }
@@ -2501,6 +2510,7 @@ for (const b of document.querySelectorAll('[data-dark]')) {
   const on = b.dataset.dark === 'true';
   b.onclick = () => S.scene.dark_mode !== on && act('set_dark', { on });
 }
+for (const b of document.querySelectorAll('[data-shadows]')) b.onclick = () => act('set_shadows', { shadows: b.dataset.shadows });
 for (const b of document.querySelectorAll('[data-export]')) {
   b.onclick = () => doExport(b.dataset.export).catch((x) => toast(String(x)));
 }

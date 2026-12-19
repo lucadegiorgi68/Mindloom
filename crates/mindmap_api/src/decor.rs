@@ -1,17 +1,19 @@
-//! Commands for what decorates a node: the fill of its frame and its icon.
+//! Commands for what decorates a node or the whole map: fills, icons, themes
+//! and shadows.
 use crate::branches::choice;
 use crate::Session;
 use mindmap_core::icons::{self, Fill, NodeIcon, ICONS};
-use mindmap_core::{theme, Shape};
+use mindmap_core::{theme, Shadows, Shape};
 use serde_json::{json, Value};
 
 impl Session {
-    /// Runs a command about fills and icons. None if it is another kind.
+    /// Runs a command about decorations. None if it is another kind.
     pub(crate) fn decor_command(&mut self, cmd: &str, a: &Value) -> Option<Result<Value, String>> {
         Some(match cmd {
             "icons" => Ok(catalogue()),
             "themes" => Ok(themes()),
             "set_theme" => self.set_theme(a),
+            "set_shadows" => self.set_shadows(a),
             "set_fill" => self.set_fill(a),
             "set_icon" => self.set_icon(a),
             _ => return None,
@@ -22,6 +24,12 @@ impl Session {
         let name = a.get("name").and_then(Value::as_str).ok_or("missing 'name'")?;
         theme::find(name).ok_or("no such theme")?;
         self.doc.edit(|m| m.set_theme(name));
+        Ok(self.state())
+    }
+
+    fn set_shadows(&mut self, a: &Value) -> Result<Value, String> {
+        let shadows: Shadows = choice(a, "shadows")?;
+        self.doc.edit(|m| m.set_shadows(shadows).then_some(()));
         Ok(self.state())
     }
 

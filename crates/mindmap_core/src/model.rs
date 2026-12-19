@@ -265,6 +265,9 @@ pub struct MindMap {
     /// What is drawn on the canvas, behind the map. Older files lack this.
     #[serde(default)]
     pub pattern: crate::canvas::Pattern,
+    /// The shadows of frames and pictures. Older files lack this.
+    #[serde(default)]
+    pub shadows: crate::shadow::Shadows,
     pub auto_layout: bool,
     #[serde(default)]
     pub layout: MapLayout,
@@ -315,6 +318,7 @@ impl MindMap {
             theme: crate::theme::default_theme(),
             canvas: None,
             pattern: Default::default(),
+            shadows: Default::default(),
             auto_layout: true,
             layout: MapLayout::Radial,
             text_size: DEFAULT_TEXT_SIZE,

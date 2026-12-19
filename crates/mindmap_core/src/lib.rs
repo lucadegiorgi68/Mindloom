@@ -18,6 +18,7 @@ pub mod organic;
 pub mod rich;
 pub mod scene;
 pub mod search;
+pub mod shadow;
 pub mod text_size;
 pub mod theme;
 pub mod thickness;
@@ -35,3 +36,4 @@ pub use model::{
     NodeImage, Shape, Side,
 };
 pub use scene::{build_scene, Scene};
+pub use shadow::Shadows;
