@@ -82,6 +82,39 @@ fn clean_up_resets_manual_moves() {
 }
 
 #[test]
+fn clean_up_with_a_new_order_is_one_undo_step() {
+    let mut s = Session::new("Root");
+    let mut add = |text: &str| {
+        s.invoke("add_child", &json!({"parent": 1, "text": text}))
+            .unwrap()["new_id"]
+            .as_u64()
+            .unwrap()
+    };
+    // A and C are on the right side, B on the left.
+    let (a, _, _) = (add("A"), add("B"), add("C"));
+    s.invoke("move_node", &json!({"id": a, "dx": 0, "dy": 600}))
+        .unwrap();
+    let order = |s: &mut Session| {
+        let out = s.invoke("export", &json!({"format": "markdown"})).unwrap();
+        let md = out["data"].as_str().unwrap();
+        md.find("A").unwrap() < md.find("C").unwrap()
+    };
+    assert!(order(&mut s));
+    s.invoke("clean_up", &json!({})).unwrap();
+    assert!(!order(&mut s));
+    s.invoke("undo", &json!({})).unwrap();
+    assert!(order(&mut s));
+    let st = s.invoke("state", &json!({})).unwrap();
+    let node = |id: u64| {
+        let nodes = st["scene"]["nodes"].as_array().unwrap();
+        nodes.iter().find(|n| n["id"] == id).unwrap()["rect"]["cy"]
+            .as_f64()
+            .unwrap()
+    };
+    assert!(node(a) > node(a + 2), "the move by hand is back");
+}
+
+#[test]
 fn font_changes_are_validated_and_listed() {
     let mut s = Session::new("Root");
     let st = s.invoke("state", &json!({})).unwrap();

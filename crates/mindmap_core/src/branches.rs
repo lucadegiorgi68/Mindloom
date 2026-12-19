@@ -270,8 +270,10 @@ impl MindMap {
             .is_some_and(|n| n.bend.take().is_some())
     }
 
-    /// Takes away every move and bend made by hand. False if there are none.
+    /// Takes away every move and bend made by hand, keeping the order in which
+    /// the branches are seen. False if there are none.
     pub fn clean_up(&mut self) -> bool {
+        self.order_by_height();
         let mut changed = false;
         for n in self.nodes.values_mut() {
             changed |= n.dx != 0.0 || n.dy != 0.0 || n.bend.is_some();
@@ -280,6 +282,31 @@ impl MindMap {
             n.bend = None;
         }
         changed
+    }
+
+    /// Puts siblings of the same side in the order they have on the canvas,
+    /// from top to bottom. Without moves by hand that is the order they have
+    /// already. Folded branches, which have no place there, keep theirs.
+    fn order_by_height(&mut self) {
+        let rects = layout(self);
+        let parents: Vec<NodeId> = self.nodes.keys().copied().collect();
+        for parent in parents {
+            let mut kids = self.nodes[&parent].children.clone();
+            for side in [Side::Left, Side::Right] {
+                // The places this side takes in the list stay the same.
+                let slots: Vec<usize> = (0..kids.len())
+                    .filter(|i| self.nodes[&kids[*i]].side == side && rects.contains_key(&kids[*i]))
+                    .collect();
+                let mut seen: Vec<NodeId> = slots.iter().map(|i| kids[*i]).collect();
+                seen.sort_by(|a, b| rects[a].cy.total_cmp(&rects[b].cy));
+                for (slot, kid) in slots.into_iter().zip(seen) {
+                    kids[slot] = kid;
+                }
+            }
+            if let Some(n) = self.nodes.get_mut(&parent) {
+                n.children = kids;
+            }
+        }
     }
 
     // ---------- Copies ----------

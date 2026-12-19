@@ -143,6 +143,36 @@ fn other_moves_by_hand_keep_the_side() {
 }
 
 #[test]
+fn clean_up_keeps_the_order_seen_on_the_canvas() {
+    for kind in [MapLayout::Radial, MapLayout::Columns] {
+        let mut s = sample();
+        s.m.set_layout(kind);
+        s.m.move_node(s.a, 0.0, 600.0); // below C
+        s.m.move_node(s.a2, 0.0, -300.0); // above A1
+        assert!(s.m.clean_up());
+        // B and D, on the other side, are not touched.
+        assert_eq!(s.m.nodes[&1].children, [s.c, s.b, s.a, s.d]);
+        assert_eq!(s.m.nodes[&s.a].children, [s.a2, s.a1]);
+        assert!(s.m.nodes.values().all(|n| (n.dx, n.dy) == (0.0, 0.0)));
+        let r = layout(&s.m);
+        assert!(r[&s.c].cy < r[&s.a].cy && r[&s.a2].cy < r[&s.a1].cy);
+        assert!(!s.m.clean_up());
+    }
+}
+
+#[test]
+fn clean_up_keeps_the_order_of_small_moves_and_folded_branches() {
+    let mut s = sample();
+    s.m.move_node(s.a, 30.0, 5.0);
+    s.m.move_node(s.a2, 0.0, -300.0);
+    s.m.nodes.get_mut(&s.a).unwrap().collapsed = true;
+    assert!(s.m.clean_up());
+    assert_eq!(s.m.nodes[&1].children, [s.a, s.b, s.c, s.d]);
+    assert_eq!(s.m.nodes[&s.a].children, [s.a1, s.a2]);
+    assert_eq!(s.m.nodes[&s.a2].dy, 0.0);
+}
+
+#[test]
 fn paste_copies_the_branch_with_its_own_links_and_pictures() {
     let mut s = sample();
     let pic = s.m.add_asset("image/png", "AAAA", 10, 10).unwrap();

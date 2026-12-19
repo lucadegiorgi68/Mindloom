@@ -116,7 +116,7 @@ system font; outside the formula they use the font of the node.
 ## Develop
 
 ```
-cargo test                                              # 236 tests
+cargo test                                              # 239 tests
 cargo run -p mindmap_api --example dev_server           # UI at http://127.0.0.1:5173
 cargo run -p mindmap_io --example sample -- out.svg     # render a sample map
 ```
@@ -168,7 +168,7 @@ in columns, as they were.
 Select a node and drag one of the two dots on its branch to bend it; a double
 click on a dot gives the automatic curve back. The format bar draws a branch, with
 everything under it, as organic, dotted or straight. Clean up removes all the
-moves and bends made by hand.
+moves and bends made by hand, and keeps the order in which you see the branches.
 
 ## Fills and icons
 
