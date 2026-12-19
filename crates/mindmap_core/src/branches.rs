@@ -5,7 +5,6 @@ use crate::geom::Pt;
 use crate::layout::layout;
 use crate::model::{
     clamp_image_width, BranchStyle, Link, MapLayout, MindMap, NodeId, NodeImage, Shape, Side,
-    CENTRAL_COLORS, PALETTE,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -354,7 +353,8 @@ impl MindMap {
         // Same rule as a branch that changes parent.
         self.clear_colors(id);
         if central {
-            self.nodes.get_mut(&id)?.color = Some(PALETTE[slot % PALETTE.len()].to_string());
+            let color = self.branch_color(slot);
+            self.nodes.get_mut(&id)?.color = Some(color);
         }
         Some(id)
     }
@@ -363,9 +363,9 @@ impl MindMap {
         let id = self.graft(branch, None)?;
         self.reset_offset(id);
         self.unbend_branch(id);
-        let color = CENTRAL_COLORS[self.extra_roots.len() % CENTRAL_COLORS.len()];
+        let color = self.central_color();
         let n = self.nodes.get_mut(&id)?;
-        n.color = Some(color.to_string());
+        n.color = Some(color);
         if n.shape == Shape::None && n.image.is_none() {
             n.shape = Shape::Marker;
         }
@@ -374,10 +374,11 @@ impl MindMap {
         let kids = n.children.clone();
         let (mut left, mut right) = (0, 0);
         for (slot, kid) in kids.into_iter().enumerate() {
+            let color = self.branch_color(slot);
             let k = self.nodes.get_mut(&kid)?;
             let mut side = k.side;
             if k.color.is_none() {
-                k.color = Some(PALETTE[slot % PALETTE.len()].to_string());
+                k.color = Some(color);
                 side = if right <= left {
                     Side::Right
                 } else {
@@ -414,8 +415,12 @@ impl MindMap {
 
     /// Copies the nodes of `branch` in this map under new ids, with their
     /// pictures, formulas and links. The caller hangs the result on `parent`.
-    /// The branch may come from outside, so its structure is not trusted.
+    /// The branch may come from outside, so its structure is not trusted. Its
+    /// colours go from the theme it was copied with to that of this map.
     fn graft(&mut self, branch: &MindMap, parent: Option<NodeId>) -> Option<NodeId> {
+        let mut branch = branch.clone();
+        branch.recolor(self.palette());
+        let branch = &branch;
         let mut ids: BTreeMap<NodeId, NodeId> = BTreeMap::new();
         let mut stack = vec![(branch.root, None)];
         while let Some((old, above)) = stack.pop() {

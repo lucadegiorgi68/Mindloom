@@ -11,7 +11,7 @@ hand drawn marker frame whose stroke overshoots its start.
 ## Menus
 
 The toolbar keeps in sight what is used all the time. The rest is in the File and
-Insert menus and in the Map style panel, which has layout, size of all the text and
+Insert menus and in the Map style panel, which has theme, layout, size of all the text and
 light or dark, background and pattern. With a node selected, the format bar has the Text, Shape and Branch
 panels and the Add menu (image, icon, note, web address).
 
@@ -128,7 +128,7 @@ system font; outside the formula they use the font of the node.
 ## Develop
 
 ```
-cargo test                                              # 246 tests
+cargo test                                              # 252 tests
 cargo run -p mindmap_api --example dev_server           # UI at http://127.0.0.1:5173
 cargo run -p mindmap_io --example sample -- out.svg     # render a sample map
 ```
@@ -181,6 +181,16 @@ Select a node and drag one of the two dots on its branch to bend it; a double
 click on a dot gives the automatic curve back. The Branch panel draws a branch, with
 everything under it, as organic, dotted or straight. Clean up removes all the
 moves and bends made by hand, and keeps the order in which you see the branches.
+
+## Themes
+
+Theme, in the Map style panel, gives the whole map a set of colours with a background
+that suits them: Classic, Meadow, Harbour, Paper, Dusk or Midnight. Branches, central
+ideas and links change colour; a colour of your own stays, and so do fonts, sizes and
+places. New branches take the colours of the theme. It is one undo step, and
+background and pattern can still be changed afterwards.
+
+The themes live in `crates/mindmap_core/src/theme.rs`.
 
 ## Background
 

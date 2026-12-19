@@ -251,6 +251,13 @@ pub struct MindMap {
     pub root: NodeId,
     pub next_id: NodeId,
     pub dark_mode: bool,
+    /// Name of the theme, which gives new branches and central ideas their
+    /// colours. Older files lack this.
+    #[serde(
+        default = "crate::theme::default_theme",
+        skip_serializing_if = "crate::theme::is_classic"
+    )]
+    pub theme: String,
     /// Colour of the canvas, `#rrggbb`. None for that of the mode, light or
     /// dark. Older files lack this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -288,20 +295,12 @@ pub fn clamp_image_width(w: f32) -> f32 {
     w.clamp(IMAGE_MIN_WIDTH, IMAGE_MAX_WIDTH)
 }
 
-pub const PALETTE: [&str; 8] = [
-    "#ff6b6b", "#ffa500", "#f5c400", "#7bd44a", "#19c3c3", "#2f9bff", "#9b6bff", "#ee6fd0",
-];
-
-/// Frame colours handed out to second, third... central ideas, so each one
-/// reads as its own centre next to the first (which is "#00b4f0").
-pub const CENTRAL_COLORS: [&str; 5] = ["#8e5cf7", "#1fa971", "#ff7a1a", "#e5389b", "#4a6cf7"];
-
 impl MindMap {
     pub fn new(title: &str) -> Self {
         let mut root = Node::new(1, title, None, Side::Right);
         root.shape = Shape::Marker;
         root.font_size = DEFAULT_TEXT_SIZE * CENTRAL_SCALE;
-        root.color = Some("#00b4f0".into());
+        root.color = Some(crate::theme::THEMES[0].first.into());
         let mut nodes = BTreeMap::new();
         nodes.insert(1, root);
         Self {
@@ -309,6 +308,7 @@ impl MindMap {
             root: 1,
             next_id: 2,
             dark_mode: false,
+            theme: crate::theme::default_theme(),
             canvas: None,
             pattern: Default::default(),
             auto_layout: true,
@@ -346,7 +346,7 @@ impl MindMap {
         let mut n = Node::new(id, text, None, Side::Right);
         n.shape = Shape::Marker;
         n.font_size = self.nodes[&self.root].font_size;
-        n.color = Some(CENTRAL_COLORS[self.extra_roots.len() % CENTRAL_COLORS.len()].to_string());
+        n.color = Some(self.central_color());
         self.nodes.insert(id, n);
         self.extra_roots.push(id);
         id
@@ -406,7 +406,7 @@ impl MindMap {
         n.branch_style = self.nodes[&parent].branch_style;
         if is_root {
             // Each main branch gets its own colour from the palette.
-            n.color = Some(PALETTE[(p.children.len()) % PALETTE.len()].to_string());
+            n.color = Some(self.branch_color(p.children.len()));
         }
         self.nodes.insert(id, n);
         self.nodes.get_mut(&parent)?.children.push(id);
@@ -524,8 +524,8 @@ impl MindMap {
         self.clear_colors(id);
         if self.is_central(new_parent) {
             let slot = self.nodes[&new_parent].children.len() - 1;
-            self.nodes.get_mut(&id).unwrap().color =
-                Some(PALETTE[slot % PALETTE.len()].to_string());
+            let color = self.branch_color(slot);
+            self.nodes.get_mut(&id).unwrap().color = Some(color);
         }
         true
     }

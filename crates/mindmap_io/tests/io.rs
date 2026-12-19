@@ -532,3 +532,25 @@ fn the_canvas_is_saved_and_exported_and_checked_when_read() {
     let damaged = json.replace("#1b2740", "url(x)");
     assert_eq!(from_json(&damaged).unwrap().canvas, None);
 }
+
+#[test]
+fn the_theme_is_saved_by_name_and_older_files_are_classic() {
+    use mindmap_core::theme::{CLASSIC, THEMES};
+    let mut m = sample();
+    assert!(!to_json(&m).contains("\"theme\""), "as in older files");
+    assert_eq!(from_json(&to_json(&m)).unwrap().theme, CLASSIC);
+
+    m.set_theme("Harbour").unwrap();
+    let json = to_json(&m);
+    let back = from_json(&json).unwrap();
+    assert_eq!(back.theme, "Harbour");
+    let svg = to_svg(&back);
+    assert!(svg.contains(THEMES[2].canvas.unwrap()) && svg.contains(THEMES[2].branches[0]));
+
+    // One from a newer version: the colours stay, and so does the name.
+    let mut newer = from_json(&json.replace("Harbour", "Nebula")).unwrap();
+    assert_eq!(to_svg(&newer), svg);
+    assert!(to_json(&newer).contains("\"Nebula\""));
+    let id = newer.add_central_idea("More");
+    assert_eq!(newer.nodes[&id].color.as_deref(), Some(THEMES[0].central[0]));
+}

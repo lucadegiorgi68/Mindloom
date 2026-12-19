@@ -95,6 +95,11 @@ impl Session {
             "has_files": self.files.is_some(),
             "root": self.doc.map.root,
             "layout": self.doc.map.layout,
+            // The name as saved, and the colours to choose from.
+            "theme": {
+                "name": self.doc.map.theme,
+                "colors": self.doc.map.palette().branches,
+            },
             "text_size": { "size": self.doc.map.text_size, "least": MIN_SIZE, "most": MAX_SIZE },
             "roots": self.doc.map.roots(),
             "missing_formulas": self.doc.map.missing_formulas().iter()
