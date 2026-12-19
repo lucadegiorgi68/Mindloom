@@ -260,15 +260,6 @@ pub struct Scene {
     pub canvas: SceneCanvas,
 }
 
-fn branch_width(depth: usize) -> f32 {
-    match depth {
-        0 | 1 => 16.0,
-        2 => 9.0,
-        3 => 6.0,
-        _ => 4.0,
-    }
-}
-
 pub fn build_scene(map: &MindMap) -> Scene {
     let rects = layout(map);
     let mut nodes = vec![];
@@ -383,20 +374,13 @@ pub fn build_scene(map: &MindMap) -> Scene {
             return;
         }
         for c in &n.children {
-            let cn = &map.nodes[c];
-            let depth = map.depth(*c);
-            let w0 = branch_width(depth);
-            let w1 = if cn.children.is_empty() {
-                2.5
-            } else {
-                branch_width(depth + 1).min(w0)
-            };
+            let (w0, w1) = map.branch_widths(*c);
             if let Some(curve) = branch_curve(map, rects, *c) {
                 let geom = organic::stroke(
                     curve.points,
                     curve.steps,
                     w0,
-                    w1.min(w0),
+                    w1,
                     curve.seed,
                     curve.wobble,
                     curve.tail,

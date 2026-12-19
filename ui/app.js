@@ -116,6 +116,7 @@ function render() {
   $('t-bigger').disabled = size >= most;
   $('t-smaller').title = size <= least ? 'The text is already as small as it can be' : 'Smaller: all the text of the map gets the same size';
   $('t-bigger').title = size >= most ? 'The text is already as large as it can be' : 'Larger: all the text of the map gets the same size';
+  if (!thick) showThickness(S.thickness.percent);
   $('b-undo').disabled = !S.can_undo;
   $('b-redo').disabled = !S.can_redo;
   $('title').textContent = (S.modified ? '\u25cf ' : '') + S.title;
@@ -1215,6 +1216,39 @@ async function previewWidth(d) {
   if (d.again && drag === d) { d.again = false; previewWidth(d); }
 }
 
+// ---------- Thickness of the branches ----------
+// As for the width of a text: Rust shows the map while the slider moves, and
+// the thickness is chosen, in one step, on release.
+let thick = null;
+function showThickness(percent) {
+  const { least, most } = S.thickness;
+  Object.assign($('t-thick'), { min: least, max: most, value: percent });
+  $('t-thick-val').textContent = Math.round(percent) + '%';
+}
+function previewThickness(d) {
+  if (d.waiting) return; // it will show the latest one
+  d.waiting = true;
+  const run = async () => {
+    d.waiting = false;
+    if (thick !== d) return;
+    try {
+      const { preview } = await call('preview_thickness', { percent: d.percent });
+      if (thick !== d) return; // released meanwhile: the real state wins
+      const kept = search.seen === S;
+      S = { ...S, scene: preview };
+      if (kept) search.seen = S;
+      render();
+    } catch (e) {
+      toast(String(e.message || e));
+    }
+  };
+  queue = queue.then(run, run);
+}
+async function chooseThickness(percent) {
+  thick = null;
+  if (!await act('set_thickness', { percent })) act('state');
+}
+
 // ---------- Bending branches ----------
 // The branch that reaches the selected node shows two dots to drag.
 const bentBranch = () => (sel === null ? null : S.scene.branches.find((b) => b.to === sel && b.dots));
@@ -1377,7 +1411,8 @@ for (const button of document.querySelectorAll('[data-popup]')) {
       if (inside) button.focus();
     } else if (e.ctrlKey || e.metaKey || e.altKey) {
       if (isMenu(button) && !['Control', 'Meta', 'Alt'].includes(e.key)) setPopup(bar, null);
-    } else if (step) { e.preventDefault(); e.stopPropagation(); stepFocus(box, step); }
+    } else if (e.target.type === 'range' && step && e.key !== 'ArrowUp' && e.key !== 'ArrowDown') e.stopPropagation(); // moves the slider
+    else if (step) { e.preventDefault(); e.stopPropagation(); stepFocus(box, step); }
     else if (['Enter', ' ', 'Tab'].includes(e.key)) e.stopPropagation();
     else if (isMenu(button) && e.key !== 'Shift') setPopup(bar, null); // a key of the map
   });
@@ -2450,6 +2485,18 @@ for (const b of document.querySelectorAll('[data-layout]')) {
 // The size is read when the command runs, so quick clicks add up.
 $('t-smaller').onclick = () => act('set_text_size', () => ({ size: S.text_size.size - 2 }));
 $('t-bigger').onclick = () => act('set_text_size', () => ({ size: S.text_size.size + 2 }));
+$('t-thick').oninput = (e) => {
+  thick ??= {};
+  thick.percent = +e.target.value;
+  showThickness(thick.percent);
+  previewThickness(thick);
+};
+$('t-thick').onchange = (e) => chooseThickness(+e.target.value);
+$('t-thick').ondblclick = () => chooseThickness(100);
+$('t-thick').addEventListener('pointerup', () => setTimeout(() => {
+  if (thick) { thick = null; act('state'); } // back where it started: nothing to choose
+  $('t-thick').blur(); // the keys go back to the map
+}));
 for (const b of document.querySelectorAll('[data-dark]')) {
   const on = b.dataset.dark === 'true';
   b.onclick = () => S.scene.dark_mode !== on && act('set_dark', { on });

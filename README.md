@@ -11,8 +11,8 @@ hand drawn marker frame whose stroke overshoots its start.
 ## Menus
 
 The toolbar keeps in sight what is used all the time. The rest is in the File and
-Insert menus and in the Map style panel, which has theme, layout, size of all the text and
-light or dark, background and pattern. With a node selected, the format bar has the Text, Shape and Branch
+Insert menus and in the Map style panel, which has theme, layout, size of all the text,
+thickness of the branches, light or dark, background and pattern. With a node selected, the format bar has the Text, Shape and Branch
 panels and the Add menu (image, icon, note, web address).
 
 Menus close after a choice. Panels stay open while you work on the map, until you
@@ -128,7 +128,7 @@ system font; outside the formula they use the font of the node.
 ## Develop
 
 ```
-cargo test                                              # 252 tests
+cargo test                                              # 260 tests
 cargo run -p mindmap_api --example dev_server           # UI at http://127.0.0.1:5173
 cargo run -p mindmap_io --example sample -- out.svg     # render a sample map
 ```
@@ -181,6 +181,14 @@ Select a node and drag one of the two dots on its branch to bend it; a double
 click on a dot gives the automatic curve back. The Branch panel draws a branch, with
 everything under it, as organic, dotted or straight. Clean up removes all the
 moves and bends made by hand, and keeps the order in which you see the branches.
+
+## Thickness of the branches
+
+Branches, in the Map style panel, makes all the branches of the map thinner or thicker,
+from 50% to 200% of the usual thickness. They keep their proportions, so main branches
+stay the thickest. The map shows the result while the slider moves, and makes room for
+thick branches. Each release is one undo step; a double click on the slider goes back to
+100%. The thickness is saved in the `.mindloom` file and drawn in the SVG export.
 
 ## Themes
 

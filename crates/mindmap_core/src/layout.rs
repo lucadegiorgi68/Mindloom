@@ -77,7 +77,7 @@ fn padding(n: &Node) -> (f32, f32) {
 fn text_size(map: &MindMap, n: &Node) -> (f32, f32) {
     let (w, h) = label_size(n, content::block(map, n).as_ref());
     let (px, py) = padding(n);
-    (w + px, h + py)
+    (w + px, h + py + map.underline_room(n))
 }
 
 /// Side of an icon, and its distance from the text.
@@ -118,6 +118,7 @@ fn content_size(map: &MindMap, n: &Node) -> (f32, f32) {
     };
     let (side, gap) = icon_size(n, icon);
     let (px, py) = padding(n);
+    let py = py + map.underline_room(n);
     if no_text(n) {
         return (side + px + signs, side + py);
     }
@@ -177,7 +178,7 @@ pub fn icon_rect(map: &MindMap, n: &Node, r: &Rect) -> Option<Rect> {
         (r.cx, r.top() + (py + side) / 2.0)
     };
     if n.shape == crate::model::Shape::None {
-        cy = cy.min(r.bottom() - UNDERLINE_GAP - side / 2.0);
+        cy = cy.min(r.bottom() - UNDERLINE_GAP - map.underline_room(n) - side / 2.0);
     }
     Some(Rect {
         cx,
@@ -227,7 +228,7 @@ pub fn text_baseline(map: &MindMap, n: &Node, r: &Rect) -> f32 {
         let extra = (n.text.lines().count().max(1) as f32 - 1.0) * n.font_size * LINE_PITCH / 2.0;
         r.cy + n.font_size * 0.35 + extra
     } else {
-        r.bottom() - 12.0
+        r.bottom() - 12.0 - map.underline_room(n)
     }
 }
 
@@ -251,7 +252,7 @@ pub fn label_rect(map: &MindMap, n: &Node, r: &Rect) -> Option<Rect> {
     let mut bottom = bottom + BACKGROUND_PAD_Y;
     if n.shape == crate::model::Shape::None && map.node_image_size(n.id).is_none() {
         // Never over the underline the label sits on.
-        bottom = bottom.min(r.bottom() - UNDERLINE_CLEAR);
+        bottom = bottom.min(r.bottom() - UNDERLINE_CLEAR - map.underline_room(n));
     }
     let top = top - BACKGROUND_PAD_Y;
     Some(Rect {
@@ -308,7 +309,7 @@ fn block_top(map: &MindMap, n: &Node, r: &Rect, height: f32) -> f32 {
     } else if framed {
         r.cy - height / 2.0
     } else {
-        r.bottom() - UNDERLINE_GAP - height
+        r.bottom() - UNDERLINE_GAP - map.underline_room(n) - height
     }
 }
 
@@ -386,6 +387,11 @@ fn visible_children(map: &MindMap, id: NodeId, side: Option<Side>) -> Vec<NodeId
         .collect()
 }
 
+/// Space between the branches that hang on a node, wider for thick ones.
+fn gap_under(map: &MindMap, parent: NodeId) -> f32 {
+    V_GAP + map.extra_reach(map.depth(parent) + 1)
+}
+
 /// Vertical space a node and its visible descendants need.
 fn subtree_height(map: &MindMap, id: NodeId, sizes: &BTreeMap<NodeId, (f32, f32)>) -> f32 {
     let own = sizes[&id].1;
@@ -397,7 +403,7 @@ fn subtree_height(map: &MindMap, id: NodeId, sizes: &BTreeMap<NodeId, (f32, f32)
         .iter()
         .map(|k| subtree_height(map, *k, sizes))
         .sum::<f32>()
-        + V_GAP * (kids.len() as f32 - 1.0);
+        + gap_under(map, id) * (kids.len() as f32 - 1.0);
     sum.max(own)
 }
 
@@ -417,7 +423,8 @@ fn place_children(
         .iter()
         .map(|k| subtree_height(map, *k, sizes))
         .collect();
-    let total: f32 = hs.iter().sum::<f32>() + V_GAP * (kids.len() as f32 - 1.0);
+    let gap = gap_under(map, parent);
+    let total: f32 = hs.iter().sum::<f32>() + gap * (kids.len() as f32 - 1.0);
     let p = out[&parent];
     let dir = if side == Side::Right { 1.0 } else { -1.0 };
     let mut y = p.cy - total / 2.0;
@@ -435,7 +442,7 @@ fn place_children(
             },
         );
         place_children(map, *k, side, sizes, out);
-        y += h + V_GAP;
+        y += h + gap;
     }
 }
 
@@ -459,12 +466,13 @@ fn place_arc(
         .iter()
         .map(|k| subtree_height(map, *k, sizes))
         .collect();
-    let total: f32 = heights.iter().sum::<f32>() + MAIN_GAP * (kids.len() as f32 - 1.0);
+    let gap = MAIN_GAP + map.extra_reach(1);
+    let total: f32 = heights.iter().sum::<f32>() + gap * (kids.len() as f32 - 1.0);
     let mut y = -total / 2.0;
     let mut bands = vec![];
     for h in heights {
         bands.push((y + h / 2.0, h));
-        y += h + MAIN_GAP;
+        y += h + gap;
     }
     let reach = bands.iter().map(|(cy, _)| cy.abs()).fold(0.0, f32::max);
     let beside = p.w / 2.0 + H_GAP;
