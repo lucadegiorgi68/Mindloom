@@ -12,6 +12,7 @@ use crate::layout::{
 use crate::links::link_geometry;
 use crate::model::{BranchStyle, LinkArrow, LinkStyle, MindMap, NodeId, Shape, Side, LINK_GREY};
 use crate::organic;
+use crate::shadow::{Shades, Shadows};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -41,6 +42,10 @@ pub struct SceneNode {
     pub text_x: f32,
     /// SVG path data relative to the node centre (Cloud and Bubble shapes).
     pub shape_path: Option<String>,
+    /// Filter for the shadow of the frame, in `SceneShadows`: a filled copy of
+    /// the frame with this filter goes behind it. None without a frame.
+    #[serde(default)]
+    pub shadow: Option<String>,
     /// True for every central idea (a node with no parent).
     pub central: bool,
     /// Which side of its central idea the node hangs on.
@@ -88,6 +93,9 @@ pub struct SceneBackground {
     pub color: String,
     /// Colour of the text on it, whatever the mode of the map.
     pub text_color: String,
+    /// Filter that adds its shadow.
+    #[serde(default)]
+    pub shadow: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -197,6 +205,9 @@ pub struct SceneImage {
     /// Fingerprint of the picture, for caching.
     pub key: u64,
     pub rect: Rect,
+    /// Filter that adds its shadow.
+    #[serde(default)]
+    pub shadow: Option<String>,
 }
 
 /// A picture placed on the canvas on its own.
@@ -206,6 +217,17 @@ pub struct SceneFreeImage {
     pub asset: u64,
     pub key: u64,
     pub rect: Rect,
+    /// Filter that adds its shadow.
+    #[serde(default)]
+    pub shadow: Option<String>,
+}
+
+/// The shadows chosen for the map, and the SVG filters that draw them, which
+/// the things that cast one name.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct SceneShadows {
+    pub kind: Shadows,
+    pub filters: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -258,12 +280,15 @@ pub struct Scene {
     pub bounds: Rect,
     pub dark_mode: bool,
     pub canvas: SceneCanvas,
+    #[serde(default)]
+    pub shadows: SceneShadows,
 }
 
 pub fn build_scene(map: &MindMap) -> Scene {
     let rects = layout(map);
     let mut nodes = vec![];
     let mut branches = vec![];
+    let mut shades = map.shades();
 
     fn walk(
         map: &MindMap,
@@ -271,6 +296,7 @@ pub fn build_scene(map: &MindMap) -> Scene {
         rects: &std::collections::BTreeMap<NodeId, Rect>,
         nodes: &mut Vec<SceneNode>,
         branches: &mut Vec<SceneBranch>,
+        shades: &mut Shades,
     ) {
         let n = &map.nodes[&id];
         let r = rects[&id];
@@ -280,14 +306,21 @@ pub fn build_scene(map: &MindMap) -> Scene {
         let image = map.node_image_size(id).map(|(iw, ih)| {
             let pad = image_pad(framed_node);
             let asset = n.image.as_ref().map_or(0, |i| i.asset);
+            let rect = Rect {
+                cx: r.cx,
+                cy: r.top() + pad + ih / 2.0,
+                w: iw,
+                h: ih,
+            };
             SceneImage {
                 asset,
                 key: map.assets.get(&asset).map_or(0, |a| a.key),
-                rect: Rect {
-                    cx: r.cx,
-                    cy: r.top() + pad + ih / 2.0,
-                    w: iw,
-                    h: ih,
+                rect,
+                // With a frame, the shadow is that of the frame.
+                shadow: if framed_node {
+                    None
+                } else {
+                    shades.solid(format!("shade-p{id}"), &rect)
                 },
             }
         });
@@ -346,12 +379,23 @@ pub fn build_scene(map: &MindMap) -> Scene {
                 Shape::Bubble => Some(organic::bubble_path(r.w, r.h)),
                 _ => None,
             },
+            shadow: if framed_node {
+                shades.frame(format!("shade-n{id}"), &r)
+            } else {
+                None
+            },
             central: n.parent.is_none(),
             side: n.side,
             image,
             background: n.background.as_ref().and_then(|c| {
+                let rect = label_rect(map, n, &area)?;
                 Some(SceneBackground {
-                    rect: label_rect(map, n, &area)?,
+                    rect,
+                    shadow: if framed_node {
+                        None
+                    } else {
+                        shades.solid(format!("shade-t{id}"), &rect)
+                    },
                     color: c.clone(),
                     text_color: ink_on(c).to_string(),
                 })
@@ -399,11 +443,11 @@ pub fn build_scene(map: &MindMap) -> Scene {
                     dots: (curve.style != BranchStyle::Straight).then(|| curve.dots()),
                 });
             }
-            walk(map, *c, rects, nodes, branches);
+            walk(map, *c, rects, nodes, branches, shades);
         }
     }
     for root in map.roots() {
-        walk(map, root, &rects, &mut nodes, &mut branches);
+        walk(map, root, &rects, &mut nodes, &mut branches, &mut shades);
     }
 
     let links = build_links(map, &rects);
@@ -411,16 +455,20 @@ pub fn build_scene(map: &MindMap) -> Scene {
         .free_images
         .iter()
         .filter(|f| map.assets.contains_key(&f.asset))
-        .map(|f| SceneFreeImage {
-            id: f.id,
-            asset: f.asset,
-            key: map.assets[&f.asset].key,
-            rect: Rect {
+        .map(|f| {
+            let rect = Rect {
                 cx: f.x,
                 cy: f.y,
                 w: f.width,
                 h: map.image_height(f.asset, f.width),
-            },
+            };
+            SceneFreeImage {
+                id: f.id,
+                asset: f.asset,
+                key: map.assets[&f.asset].key,
+                rect,
+                shadow: shades.solid(format!("shade-f{}", f.id), &rect),
+            }
         })
         .collect();
 
@@ -475,6 +523,10 @@ pub fn build_scene(map: &MindMap) -> Scene {
         bounds,
         dark_mode: map.dark_mode,
         canvas: map.scene_canvas(),
+        shadows: SceneShadows {
+            kind: map.shadows,
+            filters: shades.filters,
+        },
     }
 }
 

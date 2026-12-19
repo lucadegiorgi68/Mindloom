@@ -12,7 +12,7 @@ hand drawn marker frame whose stroke overshoots its start.
 
 The toolbar keeps in sight what is used all the time. The rest is in the File and
 Insert menus and in the Map style panel, which has theme, layout, size of all the text,
-thickness of the branches, light or dark, background and pattern. With a node selected, the format bar has the Text, Shape and Branch
+thickness of the branches, shadows, light or dark, background and pattern. With a node selected, the format bar has the Text, Shape and Branch
 panels and the Add menu (image, icon, note, web address).
 
 Menus close after a choice. Panels stay open while you work on the map, until you
@@ -128,7 +128,7 @@ system font; outside the formula they use the font of the node.
 ## Develop
 
 ```
-cargo test                                              # 260 tests
+cargo test                                              # 266 tests
 cargo run -p mindmap_api --example dev_server           # UI at http://127.0.0.1:5173
 cargo run -p mindmap_io --example sample -- out.svg     # render a sample map
 ```
@@ -206,6 +206,13 @@ In the Map style panel, Background gives the canvas a soft colour, light or dark
 one of your choice; Auto goes back to the ground of Light or Dark. The text turns
 dark or light to stay readable. Pattern adds faint dots, lines or squares. Both are
 saved in the `.mindloom` file and drawn in the SVG export.
+
+## Shadows
+
+Shadows, in the Map style panel, puts a soft or a strong shadow under frames, pictures
+and the backgrounds of texts, in the whole map. Branches and plain texts have none, and
+nothing moves. The shade follows the background. The choice is saved in the `.mindloom`
+file and drawn in the SVG export.
 
 ## Fills and icons
 

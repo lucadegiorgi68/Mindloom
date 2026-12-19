@@ -584,7 +584,8 @@ The toolbar
 * The Insert menu has what can be added besides a branch: a sibling, a central
   idea, an image node and a free image.
 * The Map style panel has what changes the look of the whole map: theme, layout, size of
-  all the text, thickness of the branches, light or dark, background and pattern.
+  all the text, thickness of the branches, shadows, light or dark, background and
+  pattern.
 
 The format bar, for the selected node
 * In sight: font, A-, A+, bold, italic, Fold and Delete. Fold reads Unfold on a
@@ -710,6 +711,36 @@ Saving and export
 Out of scope: a thickness for one branch alone, start and tip chosen apart, a thickness
 remembered for the next maps.
 
+## Shadows (implemented)
+Goal: frames and pictures can stand out from the canvas, without dirtying the organic
+drawing.
+
+The command
+* The Map style panel has "Shadows": None (the default), Soft and Strong. It holds for
+  the whole map, also for what is added later. Each choice is one undo step.
+
+What casts a shadow
+* Nodes with a frame, central ideas included. The shadow follows the hand drawn shape,
+  and with an empty frame it shows only outside.
+* Pictures, free or on a node without a frame, and the background colour of a text
+  without a frame. With a frame, only the frame casts one.
+* Branches, links, plain texts, icons and formulas cast none.
+
+How it looks
+* It is blurred and falls a little below, always in the same direction. Its colour is a
+  dark shade of the ground, stronger on dark grounds.
+* Nothing moves: the layout is the same with and without shadows.
+* A theme does not change the choice, but the colour follows the new background.
+
+Saving and export
+* The choice is saved in the `.mindloom` file as an addition. Older files open as
+  before, without shadows. An older version of the app ignores it, and loses it if it
+  saves.
+* The SVG export shows them. Markdown and OPML do not change.
+
+Out of scope: a shadow for one node alone, colour, direction and blur chosen by hand,
+shadows under the branches.
+
 ## Display options
 View (mind map, task board, whiteboard), dyslexia mode, large controls, map
 theme, auto layout, control points, auto focus (off, on, on plus), branch
@@ -749,7 +780,8 @@ duplicate, delete.
 | Background of the canvas: colour and pattern | done |
 | Themes: colours of branches and central ideas with their background | done |
 | Thickness of all the branches, with a slider | done |
+| Shadows of frames, pictures and text backgrounds | done |
 | Task check marks, branch labels | next |
-| Shadows, auto focus | next |
+| Auto focus | next |
 | PNG and PDF export, templates, folders | later |
 | Task board, whiteboard, AI ideas, collaboration | not planned for now |

@@ -67,6 +67,11 @@
     <input type="range" id="t-thick" step="10" aria-label="Thickness of all the branches" title="Thickness of all the branches. Double click for the usual one">
     <output id="t-thick-val"></output>
   </div>
+  <div class="prow"><span>Shadows</span>
+    <button data-shadows="None" title="No shadows">None</button>
+    <button data-shadows="Soft" title="Light shadows under frames, pictures and text backgrounds">Soft</button>
+    <button data-shadows="Strong" title="Deeper shadows under frames, pictures and text backgrounds">Strong</button>
+  </div>
   <div class="prow"><span>Colours</span>
     <button data-dark="false" title="Light canvas">Light</button>
     <button data-dark="true" title="Dark canvas">Dark</button>
@@ -84,7 +89,7 @@
   </div>
 </div>
 
-<svg id="canvas" xmlns="http://www.w3.org/2000/svg"><defs><pattern id="tile" patternUnits="userSpaceOnUse"></pattern></defs><rect id="ground" width="100%" height="100%" fill="url(#tile)" pointer-events="none" hidden/><g id="world"></g></svg>
+<svg id="canvas" xmlns="http://www.w3.org/2000/svg"><defs><pattern id="tile" patternUnits="userSpaceOnUse"></pattern></defs><defs id="shades"></defs><rect id="ground" width="100%" height="100%" fill="url(#tile)" pointer-events="none" hidden/><g id="world"></g></svg>
 
 <div id="formatbar" role="group" aria-label="Selected node" hidden>
   <select id="f-font" title="Font"></select>

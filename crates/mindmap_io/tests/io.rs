@@ -554,3 +554,28 @@ fn the_theme_is_saved_by_name_and_older_files_are_classic() {
     let id = newer.add_central_idea("More");
     assert_eq!(newer.nodes[&id].color.as_deref(), Some(THEMES[0].central[0]));
 }
+
+#[test]
+fn the_shadows_are_saved_and_exported() {
+    use mindmap_core::Shadows;
+    let mut m = sample();
+    let plain = to_svg(&m);
+    assert!(!plain.contains("<filter") && !plain.contains("filter="));
+    // A file from before lacks the choice.
+    let json = to_json(&m);
+    let older = json.replace("\"shadows\": \"None\",", "");
+    assert_ne!(older, json);
+    assert_eq!(to_svg(&from_json(&older).unwrap()), plain);
+
+    m.set_shadows(Shadows::Soft);
+    let back = from_json(&to_json(&m)).unwrap();
+    assert_eq!(back.shadows, Shadows::Soft);
+    let svg = to_svg(&back);
+    // The frame of the central idea is drawn twice: its shadow, then itself.
+    assert_eq!(svg.matches("<filter id=\"shade-n1\"").count(), 1);
+    assert_eq!(svg.matches("filter=\"url(#shade-n1)\"").count(), 1);
+    let shadow = svg.find("url(#shade-n1)").unwrap();
+    assert!(shadow < svg.find("stroke-width=\"8\"").unwrap());
+    assert_eq!(to_markdown(&back), to_markdown(&sample()));
+    assert_eq!(to_opml(&back), to_opml(&sample()));
+}
