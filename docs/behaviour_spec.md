@@ -584,7 +584,7 @@ The toolbar
 * The Insert menu has what can be added besides a branch: a sibling, a central
   idea, an image node and a free image.
 * The Map style panel has what changes the look of the whole map: theme, layout, size of
-  all the text, light or dark, background and pattern.
+  all the text, thickness of the branches, light or dark, background and pattern.
 
 The format bar, for the selected node
 * In sight: font, A-, A+, bold, italic, Fold and Delete. Fold reads Unfold on a
@@ -679,6 +679,37 @@ Saving and export
 Out of scope: themes made by the user, fonts that come with a theme, a theme
 remembered for the next maps, thickness of the branches, shadows.
 
+## Thickness of the branches (implemented)
+Goal: the branches of a map can be lighter or bolder, without losing the difference
+between the main ones and the others.
+
+The command
+* The Map style panel has "Branches", a slider from 50% to 200% in steps of 10, with
+  its number. The usual thickness is 100%. It acts on the whole map, whatever is
+  selected, and holds for the branches added later too.
+* The map shows the result while the slider moves. Each release is one undo step, and
+  none if the thickness is the same. With the slider chosen from the keyboard, the left
+  and right arrows move it, one undo step each.
+* A double click on the slider gives 100% back.
+
+What changes
+* Every level changes in proportion: main branches stay the thickest, and each branch
+  still gets thinner towards its tip. It holds for the three lines, Organic, Dotted and
+  Straight, and for the underline below the text.
+* Above 100% the layout makes room, so that the underline does not touch the text or
+  the nodes nearby. Below 100% nothing moves.
+* Frames, links, texts, bends and moves by hand do not change. A theme does not change
+  the thickness.
+
+Saving and export
+* The thickness is saved in the `.mindloom` file as an addition. Older files open as
+  before, at 100%. An older version of the app ignores it, and loses it if it saves.
+* Pasted branches take the thickness of the map they arrive in.
+* The SVG export shows it. Markdown and OPML do not change.
+
+Out of scope: a thickness for one branch alone, start and tip chosen apart, a thickness
+remembered for the next maps.
+
 ## Display options
 View (mind map, task board, whiteboard), dyslexia mode, large controls, map
 theme, auto layout, control points, auto focus (off, on, on plus), branch
@@ -717,7 +748,8 @@ duplicate, delete.
 | Menus and panels by subject in the toolbar and the format bar | done |
 | Background of the canvas: colour and pattern | done |
 | Themes: colours of branches and central ideas with their background | done |
+| Thickness of all the branches, with a slider | done |
 | Task check marks, branch labels | next |
-| Branch thickness slider, shadows, auto focus | next |
+| Shadows, auto focus | next |
 | PNG and PDF export, templates, folders | later |
 | Task board, whiteboard, AI ideas, collaboration | not planned for now |

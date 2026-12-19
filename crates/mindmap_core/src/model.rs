@@ -272,6 +272,10 @@ pub struct MindMap {
     /// nodes get, and `set_text_size` gives it to them all. Older files lack it.
     #[serde(default = "default_text_size")]
     pub text_size: f32,
+    /// Thickness of the branches, in hundredths of the usual one. Older files
+    /// lack this.
+    #[serde(default = "crate::thickness::default_thickness")]
+    pub thickness: f32,
     /// Relations between nodes. Older files lack this.
     #[serde(default)]
     pub links: Vec<Link>,
@@ -314,6 +318,7 @@ impl MindMap {
             auto_layout: true,
             layout: MapLayout::Radial,
             text_size: DEFAULT_TEXT_SIZE,
+            thickness: crate::thickness::DEFAULT_THICKNESS,
             links: vec![],
             extra_roots: vec![],
             assets: BTreeMap::new(),

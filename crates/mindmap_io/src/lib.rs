@@ -51,6 +51,7 @@ pub fn from_json(s: &str) -> Result<MindMap, String> {
     map.ensure_asset_keys();
     map.check_formulas();
     map.check_text_size();
+    map.check_thickness();
     map.check_canvas();
     Ok(map)
 }

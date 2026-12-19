@@ -101,6 +101,7 @@ impl Session {
                 "colors": self.doc.map.palette().branches,
             },
             "text_size": { "size": self.doc.map.text_size, "least": MIN_SIZE, "most": MAX_SIZE },
+            "thickness": self.thickness_json(),
             "roots": self.doc.map.roots(),
             "missing_formulas": self.doc.map.missing_formulas().iter()
                 .map(formula_json).collect::<Vec<_>>(),
