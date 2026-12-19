@@ -583,7 +583,7 @@ The toolbar
 * The File menu has New, Open, Save as, Import, the exports and the recent files.
 * The Insert menu has what can be added besides a branch: a sibling, a central
   idea, an image node and a free image.
-* The Map style panel has what changes the look of the whole map: layout, size of
+* The Map style panel has what changes the look of the whole map: theme, layout, size of
   all the text, light or dark, background and pattern.
 
 The format bar, for the selected node
@@ -640,6 +640,45 @@ Saving and export
 Out of scope: pictures as a background, gradients, the size and the colour of the
 pattern chosen by hand, a background remembered for the next maps.
 
+## Themes of the map (implemented)
+Goal: one choice gives the whole map colours that go well together, without
+touching what was made by hand.
+
+The themes
+* A theme is a set of eight colours for the branches, one for the first central
+  idea and five for the others, with a background and a pattern.
+* The Map style panel shows them under "Theme", each with a small preview. There are
+  six, with palettes of our own: Classic (the colours used so far, automatic
+  background), Meadow, Harbour and Paper, which are light, Dusk and Midnight, which
+  are dark. Paper has lines and Midnight has dots.
+
+Choosing one
+* Every colour of the current theme becomes the one with the same place in the new
+  theme: branches, central ideas and links. Any other colour stays as it is.
+* Background and pattern become those of the theme, and Light or Dark follows the
+  background. Classic has the automatic background, so it keeps Light or Dark as it
+  is. All of them can then be changed by hand without leaving the theme; choosing the
+  same theme again gives them back.
+* Fills, icons and the colour of the text follow, as they do for any colour.
+* Fonts, sizes, shapes, lines, places and the background of the texts do not change.
+* It is one undo step.
+
+Afterwards
+* New, re-parented and pasted branches, and new central ideas, take the colours of
+  the theme. A branch copied with another theme changes its colours in the same way.
+* The colours offered for branches and links are those of the theme.
+
+Saving and export
+* The name of the theme is saved in the `.mindloom` file as an addition. Older files
+  open as before, as Classic. An older version of the app shows the right colours, but
+  loses the name if it saves.
+* A theme the app does not know, from a newer version, keeps its colours and its name;
+  what is added takes the colours of Classic.
+* The SVG export shows it all. Markdown and OPML do not change.
+
+Out of scope: themes made by the user, fonts that come with a theme, a theme
+remembered for the next maps, thickness of the branches, shadows.
+
 ## Display options
 View (mind map, task board, whiteboard), dyslexia mode, large controls, map
 theme, auto layout, control points, auto focus (off, on, on plus), branch
@@ -677,7 +716,8 @@ duplicate, delete.
 | Size of all the text, with one command | done |
 | Menus and panels by subject in the toolbar and the format bar | done |
 | Background of the canvas: colour and pattern | done |
+| Themes: colours of branches and central ideas with their background | done |
 | Task check marks, branch labels | next |
-| Themes, branch thickness slider, shadows, auto focus | next |
+| Branch thickness slider, shadows, auto focus | next |
 | PNG and PDF export, templates, folders | later |
 | Task board, whiteboard, AI ideas, collaboration | not planned for now |

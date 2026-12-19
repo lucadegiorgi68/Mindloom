@@ -3,7 +3,6 @@
 // it returns and turns pointer and keyboard input into commands.
 
 const NS = 'http://www.w3.org/2000/svg';
-const PALETTE = ['#ff6b6b', '#ffa500', '#f5c400', '#7bd44a', '#19c3c3', '#2f9bff', '#9b6bff', '#ee6fd0'];
 const $ = (id) => document.getElementById(id);
 const tauri = window.__TAURI__;
 
@@ -110,6 +109,7 @@ function render() {
   for (const b of document.querySelectorAll('[data-dark]')) b.classList.toggle('on', b.dataset.dark === String(S.scene.dark_mode));
   for (const b of document.querySelectorAll('[data-layout]')) b.classList.toggle('on', b.dataset.layout === S.layout);
   drawCanvas();
+  drawTheme();
   const { size, least, most } = S.text_size;
   $('t-size').textContent = tidySize(size);
   $('t-smaller').disabled = size <= least;
@@ -1120,8 +1120,7 @@ function nodeAt(w, skip) {
     Math.abs(w.y - n.rect.cy) < n.rect.h / 2 + 6);
 }
 
-const LINK_COLORS = ['#8a93a3', ...PALETTE];
-for (const c of LINK_COLORS) {
+function addLinkSwatch(c) {
   const i = document.createElement('i');
   i.style.background = c; i.title = c;
   i.onclick = () => selLink !== null && act('set_link', { id: selLink, color: c });
@@ -1248,7 +1247,6 @@ function addSwatch(box, color, choose) {
   b.onclick = () => choose(color);
   $(box).appendChild(b);
 }
-for (const c of PALETTE) addSwatch('swatches', c, (color) => sel !== null && act('set_color', { id: sel, color }));
 $('f-color').oninput = (e) => sel !== null && act('set_color', { id: sel, color: e.target.value });
 for (const b of document.querySelectorAll('#shapes button')) {
   b.onclick = () => sel !== null && act('set_shape', { id: sel, shape: b.dataset.shape });
@@ -2460,6 +2458,31 @@ for (const b of document.querySelectorAll('[data-export]')) {
   b.onclick = () => doExport(b.dataset.export).catch((x) => toast(String(x)));
 }
 
+// The themes come from Rust, and so do the colours offered for branches and links.
+async function loadThemes() {
+  for (const t of await call('themes')) {
+    const b = document.createElement('button'), ground = document.createElement('span');
+    b.dataset.theme = t.name;
+    ground.style.background = t.canvas || '';
+    for (const c of t.colors.slice(0, 5)) ground.appendChild(document.createElement('i')).style.background = c;
+    b.append(ground, t.name);
+    b.onclick = () => act('set_theme', { name: t.name });
+    $('themes').appendChild(b);
+  }
+  drawTheme();
+}
+let shownColors = '';
+function drawTheme() {
+  const { name, colors } = S.theme;
+  for (const b of $('themes').children) b.classList.toggle('on', b.dataset.theme === name);
+  if (shownColors === colors.join()) return;
+  shownColors = colors.join();
+  $('swatches').replaceChildren();
+  $('link-swatches').replaceChildren();
+  for (const c of colors) addSwatch('swatches', c, (color) => sel !== null && act('set_color', { id: sel, color }));
+  for (const c of ['#8a93a3', ...colors]) addLinkSwatch(c);
+}
+
 // Soft grounds, light ones and dark ones.
 const GROUNDS = ['#fbf4e6', '#fbeeee', '#eef6ec', '#e8f4f5', '#ebf1fb', '#f2eefa', '#eeeff2', '#1b2740', '#1d2f2a', '#2c2336'];
 const setCanvas = (color) => act('set_canvas', { color });
@@ -2536,6 +2559,7 @@ addEventListener('resize', centreCentralIdea);
 
 (async () => {
   await act('state'); fit();
+  await loadThemes().catch((e) => toast(String(e.message || e)));
   await loadIcons().catch((e) => toast(String(e.message || e)));
   if (S.has_files) await reported(startFiles());
 })();

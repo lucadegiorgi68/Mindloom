@@ -2,7 +2,7 @@
 use crate::branches::choice;
 use crate::Session;
 use mindmap_core::icons::{self, Fill, NodeIcon, ICONS};
-use mindmap_core::Shape;
+use mindmap_core::{theme, Shape};
 use serde_json::{json, Value};
 
 impl Session {
@@ -10,10 +10,19 @@ impl Session {
     pub(crate) fn decor_command(&mut self, cmd: &str, a: &Value) -> Option<Result<Value, String>> {
         Some(match cmd {
             "icons" => Ok(catalogue()),
+            "themes" => Ok(themes()),
+            "set_theme" => self.set_theme(a),
             "set_fill" => self.set_fill(a),
             "set_icon" => self.set_icon(a),
             _ => return None,
         })
+    }
+
+    fn set_theme(&mut self, a: &Value) -> Result<Value, String> {
+        let name = a.get("name").and_then(Value::as_str).ok_or("missing 'name'")?;
+        theme::find(name).ok_or("no such theme")?;
+        self.doc.edit(|m| m.set_theme(name));
+        Ok(self.state())
     }
 
     fn set_fill(&mut self, a: &Value) -> Result<Value, String> {
@@ -70,4 +79,11 @@ fn catalogue() -> Value {
         })
         .collect();
     json!({ "groups": groups })
+}
+
+/// What the panel shows of each theme. A null canvas is that of the mode.
+fn themes() -> Value {
+    let all = theme::THEMES.iter();
+    all.map(|t| json!({ "name": t.name, "canvas": t.canvas, "colors": t.branches }))
+        .collect()
 }

@@ -49,10 +49,11 @@ Fatto:
 * Ripulisci toglie spostamenti e curve fatti a mano ma mantiene l'ordine in cui si vedono i rami fratelli, dall'alto in basso su ogni lato (`order_by_height` in `crates/mindmap_core/src/branches.rs`).
 * Menu ordinati per argomento: File, Insert e pannello Map style nella barra in alto; pannelli Text, Shape e Branch e menu Add nella barra formato. Un pulsante con `data-popup` apre il riquadro con quell'id (`setPopup` in `ui/app.js`): con `role="menu"` si chiude dopo una scelta, altrimenti resta aperto. I comandi nuovi sull'aspetto della mappa vanno in Map style. Il test `crates/mindmap_api/tests/ui.rs` controlla che pagina e script vadano d'accordo.
 * Sfondo del canvas: colore (campo `canvas`, assente se automatico) e trama (campo `pattern`). La logica sta in `crates/mindmap_core/src/canvas.rs`, che dà anche il colore del testo e il disegno della trama, usato uguale da UI ed export SVG. Il comando è `set_canvas`.
+* Temi della mappa (campo `theme`, assente se Classic): sei, in `crates/mindmap_core/src/theme.rs`, con i colori di rami e idee centrali, lo sfondo e la trama. Cambiando tema ogni colore della palette passa a quello nella stessa posizione, gli altri restano. I comandi sono `themes` e `set_theme`; la UI prende da Rust anche i colori da proporre per rami e collegamenti.
 
 Prossimo, in quest'ordine:
 
-* Temi, cursore spessore ramo, ombre, etichette sui rami.
+* Cursore spessore ramo, ombre, etichette sui rami.
 * Poi spunte attività e auto focus.
 
 Più avanti: export PNG e PDF, template, cartelle.
@@ -68,6 +69,6 @@ Non previsto per ora: task board, whiteboard, idee con AI, collaborazione.
 ## Come riprendere
 
 1. Apri la cartella del progetto con Claude. `CLAUDE.md` viene letto da solo e importa piano, specifica e questo file.
-2. Esegui `cargo test` e controlla che i 246 test passino, oppure guarda la CI su GitHub.
+2. Esegui `cargo test` e controlla che i 252 test passino, oppure guarda la CI su GitHub.
 3. Avvia il dev server e apri la UI nel browser.
 4. Parti dal primo punto di "Prossimo".
