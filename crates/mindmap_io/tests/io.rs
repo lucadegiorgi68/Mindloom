@@ -579,3 +579,25 @@ fn the_shadows_are_saved_and_exported() {
     assert_eq!(to_markdown(&back), to_markdown(&sample()));
     assert_eq!(to_opml(&back), to_opml(&sample()));
 }
+
+#[test]
+fn labels_of_branches_are_in_the_file_and_in_every_export() {
+    let mut m = sample();
+    m.set_label(2, Some("has <a> \"core\"".into()));
+    m.nodes.get_mut(&2).unwrap().font = "Lora".into();
+    let file = to_json(&m);
+    assert_eq!(from_json(&file).unwrap().nodes[&2].label, m.nodes[&2].label);
+    // A file without labels does not even name them.
+    assert!(!to_json(&sample()).contains("\"label\""));
+
+    let svg = to_svg(&m);
+    assert!(svg.contains("<path id=\"label-2\" d=\"M"));
+    assert!(svg.contains("<textPath href=\"#label-2\" startOffset=\"50%\">has &lt;a&gt; &quot;core&quot;</textPath>"));
+    assert!(svg.contains("font-family:'Lora';font-weight:400"));
+
+    assert!(to_markdown(&m).contains("\n* *(has <a> \"core\")* Nucleus\n"));
+    assert!(!to_outline(&m).contains("core"));
+    let back = from_opml(&to_opml(&m)).unwrap();
+    assert_eq!(back.nodes[&2].label, m.nodes[&2].label);
+    assert!(back.nodes[&1].label.is_none() && back.nodes[&3].label.is_none());
+}

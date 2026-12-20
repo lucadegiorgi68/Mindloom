@@ -41,6 +41,11 @@ fn chord(a: Pt, b: Pt) -> f32 {
     (dx * dx + dy * dy).sqrt().max(1.0)
 }
 
+/// Width of a branch at a part `t`, from 0 to 1, of its whole length.
+pub(crate) fn taper(w0: f32, w1: f32, t: f32) -> f32 {
+    w0 + (w1 - w0) * (t * t * (3.0 - 2.0 * t))
+}
+
 /// In how many pieces a curve of this length is drawn.
 pub fn steps_for(length: f32) -> usize {
     ((length / 8.0) as usize).clamp(14, 56)
@@ -122,9 +127,8 @@ pub fn stroke(
         let (tx, ty) = (next.x - prev.x, next.y - prev.y);
         let tl = (tx * tx + ty * ty).sqrt().max(1e-3);
         let (nx, ny) = (-ty / tl, tx / tl);
-        let ease = t * t * (3.0 - 2.0 * t);
         let ripple = 1.0 + wobble * 0.10 * (t * 6.0 + phase).sin();
-        let w = ((w0 + (w1 - w0) * ease) * ripple).max(0.8);
+        let w = (taper(w0, w1, t) * ripple).max(0.8);
         last_w = w;
         let c = center[i];
         left.push(Pt::new(c.x + nx * w / 2.0, c.y + ny * w / 2.0));

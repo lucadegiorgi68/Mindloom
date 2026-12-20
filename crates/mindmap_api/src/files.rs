@@ -2,7 +2,7 @@
 //! `with_files`: the dev server has none, so a web page can never reach them.
 use crate::{id, text, Session};
 use mindmap_core::rich::Line;
-use mindmap_core::{Document, MindMap};
+use mindmap_core::{branch_label, Document, MindMap};
 use mindmap_io::files::{self, Store};
 use serde_json::{json, Value};
 use std::io::ErrorKind;
@@ -14,11 +14,13 @@ pub(crate) struct CurrentFile {
     print: Option<u64>,
 }
 
-/// What is still being typed: the label of a node, the note of a node.
+/// What is still being typed: the text of a node, its note, the label of its
+/// branch.
 #[derive(Default)]
 struct Typed {
-    label: Option<(u64, Vec<Line>)>,
+    lines: Option<(u64, Vec<Line>)>,
     note: Option<(u64, String)>,
+    label: Option<(u64, String)>,
 }
 
 pub(crate) struct Files {
@@ -67,23 +69,26 @@ impl Session {
         let Some(f) = &mut self.files else {
             return Ok(());
         };
-        let typing = typed.label.is_some() || typed.note.is_some();
+        let typing = typed.lines.is_some() || typed.note.is_some() || typed.label.is_some();
         if !typing && !self.doc.is_modified() {
             self.drop_copy();
             return Ok(());
         }
-        let typed_key = typing.then(|| json!([typed.label, typed.note]).to_string());
+        let typed_key = typing.then(|| json!([typed.lines, typed.note, typed.label]).to_string());
         let key = (self.doc.revision(), typed_key);
         if f.copied.as_ref() == Some(&key) {
             return Ok(());
         }
         let with_text: Option<MindMap> = typing.then(|| {
             let mut map = self.doc.map.clone();
-            if let Some((node, lines)) = &typed.label {
+            if let Some((node, lines)) = &typed.lines {
                 map.set_rich_text(*node, lines);
             }
             if let Some((node, note)) = &typed.note {
                 map.set_note(*node, mindmap_core::notes::note(note));
+            }
+            if let Some((node, label)) = &typed.label {
+                map.set_label(*node, branch_label::from_file(label));
             }
             map
         });
@@ -137,18 +142,19 @@ impl Session {
             }
             "save_file" => return self.save_file(a),
             "update_recovery" => {
-                let label = match a.get("lines") {
+                let lines = match a.get("lines") {
                     Some(v) => Some((
                         id(a, "id")?,
                         serde_json::from_value(v.clone()).map_err(|_| "unreadable 'lines'")?,
                     )),
                     None => None,
                 };
-                let note = match a.get("note") {
-                    Some(n) => Some((id(n, "id")?, text(n, "text")?.to_string())),
-                    None => None,
+                let other = |key: &str| match a.get(key) {
+                    Some(n) => Ok(Some((id(n, "id")?, text(n, "text")?.to_string()))),
+                    None => Ok::<_, String>(None),
                 };
-                self.update_copy(Typed { label, note })?;
+                let (note, label) = (other("note")?, other("label")?);
+                self.update_copy(Typed { lines, note, label })?;
                 return Ok(json!({}));
             }
             "drop_recovery" => {

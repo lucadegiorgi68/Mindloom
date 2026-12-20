@@ -128,7 +128,7 @@ system font; outside the formula they use the font of the node.
 ## Develop
 
 ```
-cargo test                                              # 266 tests
+cargo test                                              # 280 tests
 cargo run -p mindmap_api --example dev_server           # UI at http://127.0.0.1:5173
 cargo run -p mindmap_io --example sample -- out.svg     # render a sample map
 ```
@@ -156,7 +156,7 @@ tauri build
 ## Shortcuts
 
 Tab add branch, Enter add sibling, C add a second central idea, F2 or double click edit, Delete remove, I add a picture as a node under the selected one, Shift+I place a free picture,
-Space fold, Ctrl or Cmd F search, Ctrl or Cmd Z / Y undo and redo, S save, O open, N new, 0 fit.
+B label of the branch, Space fold, Ctrl or Cmd F search, Ctrl or Cmd Z / Y undo and redo, S save, O open, N new, 0 fit.
 Drag a node to move it with its subtree. Shift plus drop on another node
 re-parents it. Wheel zooms, dragging the background pans.
 
@@ -181,6 +181,17 @@ Select a node and drag one of the two dots on its branch to bend it; a double
 click on a dot gives the automatic curve back. The Branch panel draws a branch, with
 everything under it, as organic, dotted or straight. Clean up removes all the
 moves and bends made by hand, and keeps the order in which you see the branches.
+
+## Labels of the branches
+
+Select a node and press `B` (or Label in the Branch panel), or double click a branch, to
+write a few words along it, up to 60 characters. Enter confirms, Esc cancels, an empty
+text takes the label away. The words follow the curve, always from left to right, in the
+font of the node and a little smaller. If they need more room the node moves further out;
+on a branch made too short by hand they end with dots.
+
+Labels are found by the search, saved in the `.mindloom` file and written in the SVG,
+Markdown and OPML exports.
 
 ## Thickness of the branches
 
@@ -241,7 +252,7 @@ mailto. Both are in the SVG, Markdown and OPML exports, and OPML reads them back
 ## Search
 
 Ctrl or Cmd with F, or the Search button, opens a box at the top right. It finds
-words in the texts of the nodes, in their notes and in their web addresses, also
+words in the texts of the nodes, in their notes, web addresses and branch labels, also
 in folded branches, without minding capitals and accents. Enter and Shift+Enter
 go from one result to the next; going to one in a folded branch opens it. Esc
 closes the box.

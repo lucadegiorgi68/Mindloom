@@ -86,6 +86,12 @@ button.on { background: rgba(26, 140, 255, 0.2); color: var(--accent); }
 #editor > [data-align=Left] { text-align: left; }
 #editor > [data-align=Right] { text-align: right; }
 #editor > [data-align=Right]:not([data-list=None]) { width: fit-content; margin-left: auto; }
+/* The label of a branch, and where a double click on the branch writes it. */
+.branchhit { fill: none; stroke: transparent; stroke-width: 16; pointer-events: stroke; }
+.branchhit.words { fill: transparent; stroke: none; pointer-events: all; }
+#labelbox { position: fixed; z-index: 8; transform: translate(-50%, -50%); padding: 4px 10px; text-align: center; outline: none;
+  background: var(--bar); color: var(--fg); border: 2px solid var(--accent); border-radius: 10px; box-shadow: var(--shadow); }
+#f-label { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.ico { padding: 6px 8px; }
 button.ico svg { display: block; width: 20px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8;
   stroke-linecap: round; }
@@ -106,6 +112,7 @@ body.dark { --found: #8a6d00; }
 .found.cur { stroke-width: 3.5; }
 .found.small { stroke-width: 1.5; }
 .found.small.cur { stroke-width: 2.5; }
+.found { stroke-linejoin: round; }
 /* Notes and web addresses. */
 .sign { cursor: pointer; }
 .sign .area { fill: transparent; stroke: none; pointer-events: all; }

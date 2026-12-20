@@ -113,7 +113,7 @@ impl Session {
                 // The text with its formatting, for the editor.
                 "lines": rich::lines(n),
                 "font_size": n.font_size, "shape": n.shape,
-                "branch_style": n.branch_style,
+                "branch_style": n.branch_style, "label": n.label,
                 "font": mindmap_core::fonts::resolve(&n.font).name,
                 "image_width": n.image.as_ref().map(|i| i.width),
             })).collect::<Vec<_>>(),

@@ -304,3 +304,17 @@ fn the_copy_includes_the_note_being_typed() {
     run(&mut s, "recover", json!({"copy": found[0]["id"]}));
     assert_eq!(s.doc.map.nodes[&1].note.as_deref(), Some("Half a thought"));
 }
+
+#[test]
+fn the_copy_includes_the_label_being_typed() {
+    let t = Temp::new();
+    let mut s = t.session();
+    run(&mut s, "add_child", json!({"parent": 1, "text": "A"}));
+    run(&mut s, "update_recovery", json!({"label": {"id": 2, "text": " half  a label"}}));
+    assert!(s.doc.map.nodes[&2].label.is_none());
+    drop(s);
+    let mut s = t.session();
+    let found = copies(&mut s);
+    run(&mut s, "recover", json!({"copy": found[0]["id"]}));
+    assert_eq!(s.doc.map.nodes[&2].label.as_deref(), Some("half a label"));
+}

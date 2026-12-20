@@ -1,13 +1,14 @@
 //! A Scene is everything the renderer needs, already laid out and shaped.
 //! The frontend (or the SVG exporter) only draws it.
+use crate::branch_label::{self, SceneLabel};
 use crate::canvas::SceneCanvas;
 use crate::content::{self, Run};
 use crate::curve::branch_curve;
 use crate::geom::{Pt, Rect};
 use crate::icons::{self, Fill};
 use crate::layout::{
-    icon_rect, image_pad, label_rect, layout, place_runs, sign_rects, text_area, text_baseline,
-    text_rect, TEXT_SLACK,
+    arrange, icon_rect, image_pad, label_rect, place_runs, sign_rects, text_area, text_baseline,
+    text_rect, Places, TEXT_SLACK,
 };
 use crate::links::link_geometry;
 use crate::model::{BranchStyle, LinkArrow, LinkStyle, MindMap, NodeId, Shape, Side, LINK_GREY};
@@ -244,6 +245,11 @@ pub struct SceneBranch {
     pub end: Pt,
     /// The two points to drag to bend the branch. None for a straight one.
     pub dots: Option<[Pt; 2]>,
+    /// The middle of the curve, where a label is written.
+    pub middle: Pt,
+    /// The words along it.
+    #[serde(default)]
+    pub label: Option<SceneLabel>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -285,7 +291,7 @@ pub struct Scene {
 }
 
 pub fn build_scene(map: &MindMap) -> Scene {
-    let rects = layout(map);
+    let places = arrange(map);
     let mut nodes = vec![];
     let mut branches = vec![];
     let mut shades = map.shades();
@@ -293,13 +299,13 @@ pub fn build_scene(map: &MindMap) -> Scene {
     fn walk(
         map: &MindMap,
         id: NodeId,
-        rects: &std::collections::BTreeMap<NodeId, Rect>,
+        places: &Places,
         nodes: &mut Vec<SceneNode>,
         branches: &mut Vec<SceneBranch>,
         shades: &mut Shades,
     ) {
         let n = &map.nodes[&id];
-        let r = rects[&id];
+        let r = places.rects[&id];
         let color = map.color_of(id);
         let seed = id.wrapping_mul(0x2545_F491_4F6C_DD1D);
         let framed_node = n.shape != Shape::None;
@@ -419,7 +425,7 @@ pub fn build_scene(map: &MindMap) -> Scene {
         }
         for c in &n.children {
             let (w0, w1) = map.branch_widths(*c);
-            if let Some(curve) = branch_curve(map, rects, *c) {
+            if let Some(curve) = branch_curve(map, places, *c) {
                 let geom = organic::stroke(
                     curve.points,
                     curve.steps,
@@ -427,7 +433,7 @@ pub fn build_scene(map: &MindMap) -> Scene {
                     w1,
                     curve.seed,
                     curve.wobble,
-                    curve.tail,
+                    curve.run + curve.tail,
                     curve.dir,
                 );
                 branches.push(SceneBranch {
@@ -439,18 +445,20 @@ pub fn build_scene(map: &MindMap) -> Scene {
                     centerline: geom.centerline,
                     width: w0,
                     start: curve.points[0],
-                    end: curve.points[3],
+                    end: curve.end(),
                     dots: (curve.style != BranchStyle::Straight).then(|| curve.dots()),
+                    middle: curve.middle(),
+                    label: branch_label::place(map, places, *c),
                 });
             }
-            walk(map, *c, rects, nodes, branches, shades);
+            walk(map, *c, places, nodes, branches, shades);
         }
     }
     for root in map.roots() {
-        walk(map, root, &rects, &mut nodes, &mut branches, &mut shades);
+        walk(map, root, &places, &mut nodes, &mut branches, &mut shades);
     }
 
-    let links = build_links(map, &rects);
+    let links = build_links(map, &places.rects);
     let images: Vec<SceneFreeImage> = map
         .free_images
         .iter()
@@ -490,7 +498,8 @@ pub fn build_scene(map: &MindMap) -> Scene {
     let bent = branches
         .iter()
         .filter(|b| map.nodes[&b.to].bend.is_some())
-        .flat_map(|b| &b.centerline);
+        .flat_map(|b| &b.centerline)
+        .chain(branches.iter().filter_map(|b| b.label.as_ref()).flat_map(|l| &l.area));
     for p in bent {
         x0 = x0.min(p.x);
         y0 = y0.min(p.y);

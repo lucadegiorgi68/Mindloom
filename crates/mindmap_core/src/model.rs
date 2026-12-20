@@ -204,6 +204,9 @@ pub struct Node {
     /// its lines break between words. None, as in older files, never breaks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wrap: Option<f32>,
+    /// Words along the branch that reaches this node. Older files lack them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 fn default_font() -> String {
@@ -241,6 +244,7 @@ impl Node {
             note: None,
             web: None,
             wrap: None,
+            label: None,
         }
     }
 }

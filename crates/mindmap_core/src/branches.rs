@@ -2,7 +2,7 @@
 //! of branches, and copying them.
 use crate::curve::{branch_curve, Bend};
 use crate::geom::Pt;
-use crate::layout::layout;
+use crate::layout::{arrange, layout};
 use crate::model::{
     clamp_image_width, BranchStyle, Link, MapLayout, MindMap, NodeId, NodeImage, Shape, Side,
 };
@@ -241,7 +241,7 @@ impl MindMap {
     /// Moves one of the two dots (0 or 1) of the branch that reaches a node.
     /// False if it has none: a central idea, a straight or a hidden branch.
     pub fn bend_branch(&mut self, id: NodeId, dot: usize, to: Pt) -> bool {
-        let Some(curve) = branch_curve(self, &layout(self), id) else {
+        let Some(curve) = branch_curve(self, &arrange(self), id) else {
             return false;
         };
         if curve.style == BranchStyle::Straight || !to.x.is_finite() || !to.y.is_finite() {
@@ -252,7 +252,7 @@ impl MindMap {
             return false;
         };
         *d = to;
-        let [a, .., b] = curve.points;
+        let (a, b) = (curve.points[0], curve.end());
         match self.nodes.get_mut(&id) {
             Some(n) => {
                 n.bend = Some(Bend::from_dots(a, b, dots));
@@ -366,6 +366,7 @@ impl MindMap {
         let color = self.central_color();
         let n = self.nodes.get_mut(&id)?;
         n.color = Some(color);
+        n.label = None; // no branch reaches it now
         if n.shape == Shape::None && n.image.is_none() {
             n.shape = Shape::Marker;
         }

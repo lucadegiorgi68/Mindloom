@@ -1,3 +1,4 @@
+use crate::branch_label;
 use crate::content::{self, Block};
 use crate::geom::Rect;
 use crate::icons::{IconPlace, NodeIcon};
@@ -313,7 +314,21 @@ fn block_top(map: &MindMap, n: &Node, r: &Rect, height: f32) -> f32 {
     }
 }
 
+/// Where everything in sight goes.
+#[derive(Clone, Debug, Default)]
+pub struct Places {
+    pub rects: BTreeMap<NodeId, Rect>,
+    /// How much longer than usual the branch that reaches a node is, to make
+    /// room for its label. Only those that are.
+    pub runs: BTreeMap<NodeId, f32>,
+}
+
+/// Where the nodes go.
 pub fn layout(map: &MindMap) -> BTreeMap<NodeId, Rect> {
+    arrange(map).rects
+}
+
+pub fn arrange(map: &MindMap) -> Places {
     let mut sizes = BTreeMap::new();
     for (id, n) in &map.nodes {
         let framed = n.shape != crate::model::Shape::None;
@@ -336,15 +351,15 @@ pub fn layout(map: &MindMap) -> BTreeMap<NodeId, Rect> {
         };
         sizes.insert(*id, size);
     }
-    let mut out = BTreeMap::new();
+    let mut out = Places::default();
     // Where the next central idea's tree may start: the bottom of the trees
     // above it, measured without their own manual offset, so dragging one
     // central idea never shoves the others.
     let mut cursor = 0.0_f32;
     for (i, root) in map.roots().into_iter().enumerate() {
-        let mut tree = BTreeMap::new();
+        let mut tree = Places::default();
         let (rw, rh) = sizes[&root];
-        tree.insert(
+        tree.rects.insert(
             root,
             Rect {
                 cx: 0.0,
@@ -360,6 +375,7 @@ pub fn layout(map: &MindMap) -> BTreeMap<NodeId, Rect> {
             }
         }
         // Manual offsets are applied top down so they carry the whole subtree.
+        let Places { rects: mut tree, runs } = tree;
         apply_offsets(map, root, 0.0, 0.0, &mut tree);
         let rdy = map.nodes[&root].dy;
         let top = tree.values().map(|r| r.top()).fold(f32::MAX, f32::min) - rdy;
@@ -370,7 +386,8 @@ pub fn layout(map: &MindMap) -> BTreeMap<NodeId, Rect> {
             r.cy += ty;
         }
         cursor = bottom + ty;
-        out.extend(tree);
+        out.rects.extend(tree);
+        out.runs.extend(runs);
     }
     out
 }
@@ -387,6 +404,30 @@ fn visible_children(map: &MindMap, id: NodeId, side: Option<Side>) -> Vec<NodeId
         .collect()
 }
 
+/// The branches in sight that hang where this one does, on the same side, in
+/// their order from top to bottom.
+pub(crate) fn visible_siblings(map: &MindMap, id: NodeId) -> Vec<NodeId> {
+    let n = &map.nodes[&id];
+    n.parent
+        .map_or(vec![], |p| visible_children(map, p, Some(n.side)))
+}
+
+/// Moves the nodes just placed on one side of a parent out of the way of the
+/// labels of their branches, each as much as it needs.
+fn make_room(map: &MindMap, kids: &[NodeId], side: Side, out: &mut Places) {
+    let dir = if side == Side::Right { 1.0 } else { -1.0 };
+    // From the top: each label keeps away from the branch above it.
+    for k in kids {
+        let run = branch_label::longer_by(map, out, *k);
+        if run > 0.0 {
+            out.runs.insert(*k, run);
+            if let Some(r) = out.rects.get_mut(k) {
+                r.cx += dir * run;
+            }
+        }
+    }
+}
+
 /// Space between the branches that hang on a node, wider for thick ones.
 fn gap_under(map: &MindMap, parent: NodeId) -> f32 {
     V_GAP + map.extra_reach(map.depth(parent) + 1)
@@ -394,7 +435,7 @@ fn gap_under(map: &MindMap, parent: NodeId) -> f32 {
 
 /// Vertical space a node and its visible descendants need.
 fn subtree_height(map: &MindMap, id: NodeId, sizes: &BTreeMap<NodeId, (f32, f32)>) -> f32 {
-    let own = sizes[&id].1;
+    let own = branch_label::band(map, &map.nodes[&id], sizes[&id].1);
     let kids = visible_children(map, id, None);
     if kids.is_empty() {
         return own;
@@ -412,7 +453,7 @@ fn place_children(
     parent: NodeId,
     side: Side,
     sizes: &BTreeMap<NodeId, (f32, f32)>,
-    out: &mut BTreeMap<NodeId, Rect>,
+    out: &mut Places,
 ) {
     let is_root = map.nodes[&parent].parent.is_none();
     let kids = visible_children(map, parent, if is_root { Some(side) } else { None });
@@ -425,14 +466,14 @@ fn place_children(
         .collect();
     let gap = gap_under(map, parent);
     let total: f32 = hs.iter().sum::<f32>() + gap * (kids.len() as f32 - 1.0);
-    let p = out[&parent];
+    let p = out.rects[&parent];
     let dir = if side == Side::Right { 1.0 } else { -1.0 };
     let mut y = p.cy - total / 2.0;
     for (k, h) in kids.iter().zip(hs) {
         let (w, nh) = sizes[k];
         let edge = if dir > 0.0 { p.right() } else { p.left() };
         let cx = edge + dir * (H_GAP + w / 2.0);
-        out.insert(
+        out.rects.insert(
             *k,
             Rect {
                 cx,
@@ -441,8 +482,11 @@ fn place_children(
                 h: nh,
             },
         );
-        place_children(map, *k, side, sizes, out);
         y += h + gap;
+    }
+    make_room(map, &kids, side, out);
+    for k in kids {
+        place_children(map, k, side, sizes, out);
     }
 }
 
@@ -455,13 +499,13 @@ fn place_arc(
     root: NodeId,
     side: Side,
     sizes: &BTreeMap<NodeId, (f32, f32)>,
-    out: &mut BTreeMap<NodeId, Rect>,
+    out: &mut Places,
 ) {
     let kids = visible_children(map, root, Some(side));
     if kids.is_empty() {
         return;
     }
-    let p = out[&root];
+    let p = out.rects[&root];
     let heights: Vec<f32> = kids
         .iter()
         .map(|k| subtree_height(map, *k, sizes))
@@ -488,7 +532,7 @@ fn place_arc(
             MAIN_NEAR
         };
         let (w, nh) = sizes[k];
-        out.insert(
+        out.rects.insert(
             *k,
             Rect {
                 cx: p.cx + dir * (arc.max(clear) + w / 2.0),
@@ -497,7 +541,10 @@ fn place_arc(
                 h: nh,
             },
         );
-        place_children(map, *k, side, sizes, out);
+    }
+    make_room(map, &kids, side, out);
+    for k in kids {
+        place_children(map, k, side, sizes, out);
     }
 }
 
