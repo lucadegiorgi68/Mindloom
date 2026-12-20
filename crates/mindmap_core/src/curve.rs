@@ -1,10 +1,10 @@
 //! The curve a branch follows from its parent to its label: where it starts
 //! and ends, its automatic shape, and the bend given by hand.
 use crate::geom::{Pt, Rect};
+use crate::layout::Places;
 use crate::model::{BranchStyle, MapLayout, MindMap, NodeId, Shape, Side};
 use crate::organic;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 /// Furthest a dot can go from the branch, in lengths of the branch.
 const MAX_BEND: f32 = 1.5;
@@ -67,10 +67,13 @@ impl Bend {
 pub struct BranchCurve {
     /// Control points of the curve. The first and the last are its ends.
     pub points: [Pt; 4],
+    /// Length of the level stretch after the curve, up to the node, that makes
+    /// room for the label of the branch.
+    pub run: f32,
     pub style: BranchStyle,
     pub seed: u64,
     pub wobble: f32,
-    /// Length of the underline after the curve, and where it goes.
+    /// Length of the underline after that, and where it goes.
     pub tail: f32,
     pub dir: f32,
     pub steps: usize,
@@ -80,17 +83,78 @@ impl BranchCurve {
     /// Where the dots to bend the branch sit, on the curve.
     pub fn dots(&self) -> [Pt; 2] {
         let [a, p1, p2, b] = self.points;
-        [1.0, 2.0].map(|i| organic::cubic(a, p1, p2, b, i / 3.0))
+        if self.run == 0.0 {
+            return [1.0, 2.0].map(|i| organic::cubic(a, p1, p2, b, i / 3.0));
+        }
+        [1.0, 2.0].map(|i| self.along(i / 3.0))
+    }
+
+    /// The point in the middle of its length.
+    pub fn middle(&self) -> Pt {
+        self.along(0.5)
+    }
+
+    /// The point at a part, from 0 to 1, of its length.
+    fn along(&self, part: f32) -> Pt {
+        let line = self.trace(48);
+        let whole: f32 = line.windows(2).map(|w| distance(w[0], w[1])).sum();
+        let mut left = whole * part;
+        for w in line.windows(2) {
+            let d = distance(w[0], w[1]);
+            if left <= d {
+                return w[0].lerp(w[1], left / d.max(1e-6));
+            }
+            left -= d;
+        }
+        self.end()
+    }
+
+    /// Where it reaches its node.
+    pub fn end(&self) -> Pt {
+        let b = self.points[3];
+        Pt::new(b.x + self.dir * self.run, b.y)
+    }
+
+    /// Points along it, up to the node.
+    pub(crate) fn trace(&self, pieces: usize) -> Vec<Pt> {
+        let [a, p1, p2, b] = self.points;
+        let mut line: Vec<Pt> = (0..=pieces)
+            .map(|i| organic::cubic(a, p1, p2, b, i as f32 / pieces as f32))
+            .collect();
+        if self.run > 0.0 {
+            line.push(self.end());
+        }
+        line
     }
 }
 
 /// The curve of the branch that reaches a node. None for a central idea, or
 /// if the node is not visible.
-pub fn branch_curve(
+pub fn branch_curve(map: &MindMap, places: &Places, id: NodeId) -> Option<BranchCurve> {
+    let node = map.nodes.get(&id)?;
+    // A node drawn closer by hand shortens the level stretch first. A branch
+    // bent by hand is one curve.
+    let dir = if node.side == Side::Right { 1.0 } else { -1.0 };
+    let bent = node.bend.is_some() && node.branch_style != BranchStyle::Straight;
+    let run = places.runs.get(&id).copied().unwrap_or(0.0);
+    let run = if bent { 0.0 } else { (run + (node.dx * dir).min(0.0)).max(0.0) };
+    curve_with(map, places, id, run, node.bend)
+}
+
+/// The same without anything done by hand, while the nodes are being placed.
+pub(crate) fn automatic_curve(map: &MindMap, places: &Places, id: NodeId) -> Option<BranchCurve> {
+    let run = places.runs.get(&id).copied().unwrap_or(0.0);
+    curve_with(map, places, id, run, None)
+}
+
+fn curve_with(
     map: &MindMap,
-    rects: &BTreeMap<NodeId, Rect>,
+    places: &Places,
     id: NodeId,
+    run: f32,
+    bend: Option<Bend>,
 ) -> Option<BranchCurve> {
+    let rects = &places.rects;
     let node = map.nodes.get(&id)?;
     let parent_id = node.parent?;
     let parent = map.nodes.get(&parent_id)?;
@@ -101,11 +165,12 @@ pub fn branch_curve(
     // ones and pictures are joined at the side.
     let framed = node.shape != Shape::None || map.node_image_size(id).is_some();
     let near_x = if dir > 0.0 { cr.left() } else { cr.right() };
-    let (b, tail) = if framed {
+    let (end, tail) = if framed {
         (Pt::new(near_x + dir * 2.0, cr.cy), 0.0)
     } else {
         (Pt::new(near_x, cr.bottom() - 2.0), cr.w)
     };
+    let b = Pt::new(end.x - dir * run, end.y);
 
     let style = node.branch_style;
     let wobble = if style == BranchStyle::Straight {
@@ -140,14 +205,15 @@ pub fn branch_curve(
     let mut length = distance(a, b);
     if style == BranchStyle::Straight {
         points = [a, a.lerp(b, 1.0 / 3.0), a.lerp(b, 2.0 / 3.0), b];
-    } else if let Some(bend) = node.bend {
+    } else if let Some(bend) = bend {
         points = through(a, b, bend.dots(a, b));
     }
-    if all_around || node.bend.is_some() {
+    if all_around || bend.is_some() {
         length = points.windows(2).map(|w| distance(w[0], w[1])).sum();
     }
     Some(BranchCurve {
         points,
+        run,
         style,
         seed,
         wobble,

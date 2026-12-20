@@ -32,7 +32,8 @@ Nothing is ever copied from Ayoa.
 * When the size of the window changes, the central idea goes to the middle of the
   window, without changing zoom. With several central ideas it is the one nearest
   to the middle. A text being edited stays in sight. It is not a change to the map.
-* Branches can carry a small task check mark and a label that follows the curve.
+* Branches can carry a small task check mark (later) and a label that follows the
+  curve (see below).
 
 ## Text background colour (implemented)
 * The text of a node can have a coloured background, chosen in the Text panel
@@ -303,7 +304,7 @@ Saving and export
   but ignores the layout and the bends, and loses them if it saves.
 * All of it is in the SVG export. Markdown and OPML do not change.
 
-Out of scope: text that follows the curve or is rotated, more than two dots per
+Out of scope: nodes with a rotated text, more than two dots per
 branch, other lines (dashed, wavy, zigzag, arrows), thickness chosen by hand, a
 different layout for each central idea.
 
@@ -450,7 +451,8 @@ Opening and typing
 
 Where it looks
 * In the text of every node, captions included, with formulas as they are
-  written (the LaTeX source). In the note and in the web address of every node.
+  written (the LaTeX source). In the note and in the web address of every node, and
+  in the label of its branch.
 * In every tree of the map, folded branches included.
 * Not in icon names, pictures, links between nodes or the names of colours.
 
@@ -467,7 +469,8 @@ Results
   selected. The view pans just enough to show it, without changing zoom.
 * When the words are only in the note, the note sign of the node is ringed and
   the note panel, if it is open, shows the note with the words marked. When they
-  are only in the address, the link sign is ringed.
+  are only in the address, the link sign is ringed; only in the label of the branch,
+  the label.
 * A result inside a folded branch is counted. Going to it opens the folds above
   it: this changes the map and is one undo step, as folding by hand.
 * Results follow the map: adding, changing or deleting text while the box is open
@@ -593,7 +596,7 @@ The format bar, for the selected node
   the first central idea.
 * The Text panel has underline, strikethrough, lists, alignment and background.
 * The Shape panel has the frame and its fill.
-* The Branch panel has the colour and the line of the branch. Its button shows the
+* The Branch panel has the colour, the line and the label of the branch. Its button shows the
   colour of the node.
 * The Add menu has image, icon, note and web address.
 
@@ -741,6 +744,47 @@ Saving and export
 Out of scope: a shadow for one node alone, colour, direction and blur chosen by hand,
 shadows under the branches.
 
+## Labels of the branches (implemented)
+Goal: a branch can say how its two nodes are related ("because", "for example").
+
+Writing one
+* Every branch can have one label: a single line of up to 60 characters. A central
+  idea has none, because no branch reaches it.
+* With a node selected, Label in the Branch panel or key B opens a small box on the
+  branch that reaches it. A double click on a branch, or on its label, does the same.
+* Enter, or a press elsewhere, confirms; Esc leaves the label as it was. An empty text
+  takes it away. Each time is one undo step, and none if the text is the same.
+* Text still being typed counts as an unsaved change: it is included in a save and in
+  the recovery copy.
+
+How it looks
+* The text follows the curve, just above the branch, in the middle of its length or as
+  near to it as there is room. It always reads from left to right.
+* It has the font of the node, at 70% of the size of its text and never below 8,
+  without bold or italic. Its colour is that of a text with nothing behind it.
+* On a very sharp bend made by hand it follows a softer line, so that its letters do not
+  run into each other.
+
+Making room
+* If the label needs more than the branch has, the node moves further out, as much as
+  needed, with everything under it. The added stretch is level, also for a straight
+  branch. The other branches stay where they are.
+* Without moves by hand, a label is always whole, and covers no node, no other branch
+  and no other label, in both layouts.
+* On a branch made too short by hand the text ends with dots; the whole of it is kept.
+
+Copies, saving and export
+* Copy, cut, paste, duplicate and a change of parent keep it. A branch pasted as a
+  central idea loses its own. New nodes have none.
+* It is saved in the `.mindloom` file as an addition. Older files open as before; an older
+  version of the app ignores it, and loses it if it saves.
+* SVG: real text along the curve. Markdown: in italics and round brackets, before the text
+  of the node. OPML: the attribute `_label`, read back on import. The plain text of a
+  copied branch leaves it out.
+
+Out of scope: formulas and formatting in a label, more lines, a colour or a place chosen
+by hand, labels on the links between nodes.
+
 ## Display options
 View (mind map, task board, whiteboard), dyslexia mode, large controls, map
 theme, auto layout, control points, auto focus (off, on, on plus), branch
@@ -781,7 +825,8 @@ duplicate, delete.
 | Themes: colours of branches and central ideas with their background | done |
 | Thickness of all the branches, with a slider | done |
 | Shadows of frames, pictures and text backgrounds | done |
-| Task check marks, branch labels | next |
+| Labels that follow the branches | done |
+| Task check marks | next |
 | Auto focus | next |
 | PNG and PDF export, templates, folders | later |
 | Task board, whiteboard, AI ideas, collaboration | not planned for now |

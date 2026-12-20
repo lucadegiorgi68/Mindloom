@@ -1,6 +1,7 @@
 //! Commands that reorganise a map: arrow keys, order and side of branches,
-//! copy, paste and duplicate, layout and shape of the branches.
+//! copy, paste and duplicate, layout, shape and labels of the branches.
 use crate::{id, is_base64, is_hex, num, text, Session, MAX_IMAGE_B64};
+use mindmap_core::branch_label::{self, MAX_LABEL};
 use mindmap_core::{BranchStyle, Direction, MapLayout, MindMap, Pt, Side};
 use serde_json::{json, Value};
 
@@ -56,6 +57,7 @@ impl Session {
             "set_branch_style" => self.set_branch_style(a),
             "bend_branch" => self.bend_branch(a),
             "unbend_branch" => self.unbend_branch(a),
+            "set_label" => self.set_label(a),
             _ => return None,
         })
     }
@@ -155,6 +157,20 @@ impl Session {
     fn unbend_branch(&mut self, a: &Value) -> Result<Value, String> {
         let i = self.known(a)?;
         self.doc.edit(|m| m.unbend_branch(i).then_some(()));
+        Ok(self.state())
+    }
+
+    /// Gives the branch that reaches a node its label. Blanks are no label.
+    fn set_label(&mut self, a: &Value) -> Result<Value, String> {
+        let i = self.known(a)?;
+        if self.doc.map.is_central(i) {
+            return Err("no branch reaches a central idea".into());
+        }
+        let label = branch_label::clean(text(a, "text")?);
+        if label.as_ref().is_some_and(|l| l.chars().count() > MAX_LABEL) {
+            return Err(format!("a label has {MAX_LABEL} characters at most"));
+        }
+        self.doc.edit(|m| m.set_label(i, label).then_some(()));
         Ok(self.state())
     }
 

@@ -25,7 +25,7 @@
     <button class="drop" data-popup="panel-map" title="How the whole map looks">Map style</button>
     <button id="b-clean" title="Remove moves and bends made by hand, keeping the order you see">Clean up</button>
     <button id="b-fit" title="Fit map to window (Ctrl+0)">Fit</button>
-    <button id="b-search" title="Find words in texts, notes and addresses (Ctrl+F)">Search</button>
+    <button id="b-search" title="Find words in texts, labels, notes and addresses (Ctrl+F)">Search</button>
   </div>
   <span id="title"></span>
 </header>
@@ -100,7 +100,7 @@
   <button class="drop" data-popup="panel-text" title="Underline, lists, alignment and background of the text">Text</button>
   <span class="split"></span>
   <button class="drop" data-popup="panel-shape" title="Frame and fill">Shape</button>
-  <button class="drop" data-popup="panel-branch" title="Colour and line of the branch"><i id="f-dot"></i>Branch</button>
+  <button class="drop" data-popup="panel-branch" title="Colour, line and label of the branch"><i id="f-dot"></i>Branch</button>
   <button class="drop" data-popup="menu-add" id="f-add" title="Picture, icon, note or web address">Add</button>
   <span class="split"></span>
   <button id="b-fold" title="Collapse or expand (Space)">Fold</button>
@@ -150,6 +150,9 @@
     <button data-style="Organic" title="Branch from thick to thin"><svg viewBox="0 0 28 16"><path class="head" d="M2 2 C12 2 14 12 26 12 C14 14 10 8 2 8 Z"/></svg></button>
     <button data-style="Dotted" title="Dotted branch"><svg viewBox="0 0 28 16"><path d="M3 4 C12 4 15 12 25 12" stroke-width="3" stroke-dasharray="0.1 5"/></svg></button>
     <button data-style="Straight" title="Straight branch"><svg viewBox="0 0 28 16"><path class="head" d="M2 2 L26 12 L2 7 Z"/></svg></button>
+  </div>
+  <div class="prow"><span>Label</span>
+    <button id="f-label" title="Words along the branch (B)"></button>
   </div>
 </div>
 
@@ -239,6 +242,7 @@
 </dialog>
 
 <div id="editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Text of the node" hidden spellcheck="false"></div>
+<input type="text" id="labelbox" maxlength="60" placeholder="Label" aria-label="Label of the branch" autocomplete="off" spellcheck="false" hidden>
 <div id="mathbar" hidden>
   <div class="mb-row">
     <button id="m-font" class="drop" title="Font of the selected words"></button>
@@ -263,7 +267,7 @@
 <div id="toast" hidden></div>
 <input type="file" id="file-input" hidden>
 <input type="file" id="img-input" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" hidden>
-<div id="help">Tab: add branch &nbsp; Enter: sibling &nbsp; C: second central idea &nbsp; F2 or double click: edit, with formatting, lists and formulas &nbsp; Drag: move &nbsp; Drag a dot on a branch: bend it, double click: undo the bend &nbsp; Shift+drop on a node: re-parent &nbsp; Arrows: select &nbsp; Alt+arrows: change order or side &nbsp; Ctrl+C, X, V, D: copy, cut, paste, duplicate a branch &nbsp; L: link two nodes &nbsp; Ctrl+F: search &nbsp; N: note &nbsp; K: web address &nbsp; I: picture node &nbsp; Shift+I: free picture, or paste or drop an image &nbsp; Drag a corner dot to resize a picture &nbsp; F10: menus &nbsp; Wheel: zoom &nbsp; Drag background: pan &nbsp; Select a link: drag its dot to bend, drag an end onto another node to reattach</div>
+<div id="help">Tab: add branch &nbsp; Enter: sibling &nbsp; C: second central idea &nbsp; F2 or double click: edit, with formatting, lists and formulas &nbsp; Drag: move &nbsp; Drag a dot on a branch: bend it, double click: undo the bend &nbsp; B or double click on a branch: label &nbsp; Shift+drop on a node: re-parent &nbsp; Arrows: select &nbsp; Alt+arrows: change order or side &nbsp; Ctrl+C, X, V, D: copy, cut, paste, duplicate a branch &nbsp; L: link two nodes &nbsp; Ctrl+F: search &nbsp; N: note &nbsp; K: web address &nbsp; I: picture node &nbsp; Shift+I: free picture, or paste or drop an image &nbsp; Drag a corner dot to resize a picture &nbsp; F10: menus &nbsp; Wheel: zoom &nbsp; Drag background: pan &nbsp; Select a link: drag its dot to bend, drag an end onto another node to reattach</div>
 <script src="app.js"></script>
 </body>
 </html>

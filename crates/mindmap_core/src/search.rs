@@ -1,4 +1,5 @@
-//! Finding words in a map: in the texts, the notes and the addresses.
+//! Finding words in a map: in the texts, the notes, the addresses and
+//! the labels of the branches.
 use crate::model::{MindMap, NodeId};
 use serde::Serialize;
 
@@ -95,6 +96,8 @@ pub struct Found {
     pub note: Vec<(usize, usize)>,
     /// In its address.
     pub web: bool,
+    /// In the label of the branch that reaches it.
+    pub label: bool,
 }
 
 impl MindMap {
@@ -112,8 +115,9 @@ impl MindMap {
                 text: !matches(&n.text, words).is_empty(),
                 note: found_in(&n.note),
                 web: !found_in(&n.web).is_empty(),
+                label: n.parent.is_some() && !found_in(&n.label).is_empty(),
             };
-            if found.text || found.web || !found.note.is_empty() {
+            if found.text || found.web || found.label || !found.note.is_empty() {
                 out.push(found);
             }
         });

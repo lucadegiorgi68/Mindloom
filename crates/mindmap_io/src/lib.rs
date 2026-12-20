@@ -4,7 +4,7 @@ mod fontdata;
 use mindmap_core::content::{self, Piece, Run, Segment};
 use mindmap_core::rich::{self, ListKind, Marks};
 use mindmap_core::{
-    build_scene, icons, notes,
+    branch_label, build_scene, icons, notes,
     scene::{Scene, SceneIcon, SceneNode, SceneSign, SignKind},
     BranchStyle, FormulaRender, ImageAsset, LinkStyle, MindMap, Node,
     Shape,
@@ -53,6 +53,7 @@ pub fn from_json(s: &str) -> Result<MindMap, String> {
     map.check_text_size();
     map.check_thickness();
     map.check_canvas();
+    map.check_labels();
     Ok(map)
 }
 
@@ -223,6 +224,16 @@ pub fn scene_to_svg_with(
             }
         }
     }
+    for br in &scene.branches {
+        let Some(l) = &br.label else {
+            continue;
+        };
+        let _ = write!(
+            s,
+            "<path id=\"label-{0}\" d=\"{1}\" fill=\"none\"/><text text-anchor=\"middle\" font-family=\"{2}\" font-size=\"{3:.1}\" fill=\"{fg}\"><textPath href=\"#label-{0}\" startOffset=\"50%\">{4}</textPath></text>",
+            br.to, l.path, esc(&l.font_stack), l.size, esc(&l.text)
+        );
+    }
     for f in &scene.images {
         s.push_str(&image_tag(assets, f.asset, &f.rect, &f.shadow));
     }
@@ -369,6 +380,12 @@ pub fn scene_to_svg_with(
 /// files embedded as data URIs, so the SVG renders identically anywhere.
 fn font_faces(scene: &Scene) -> String {
     let mut used: Vec<(String, u16)> = vec![];
+    for l in scene.branches.iter().filter_map(|b| b.label.as_ref()) {
+        let key = (l.font.clone(), 400);
+        if !used.contains(&key) {
+            used.push(key);
+        }
+    }
     for n in &scene.nodes {
         let mut add = |font: &str, bold: bool| {
             let key = (font.to_string(), if bold { 700 } else { 400 });
@@ -560,6 +577,10 @@ pub fn to_markdown(map: &MindMap) -> String {
         if let Some(web) = n.web.as_deref().filter(|w| notes::can_open(w)) {
             head = markdown_link(&head, web);
         }
+        // The label of its branch comes first.
+        if let Some(label) = n.label.as_ref().filter(|_| d > 0) {
+            head = format!("*({label})* {head}").trim_end().to_string();
+        }
         let indent = if d == 0 {
             let _ = writeln!(out, "# {head}\n");
             String::new()
@@ -622,6 +643,9 @@ pub fn to_opml(map: &MindMap) -> String {
                 let v = esc(v).replace('\n', "&#10;").replace('\t', "&#9;");
                 let _ = write!(mark, " {name}=\"{v}\"");
             }
+        }
+        if let Some(l) = n.label.as_ref().filter(|_| n.parent.is_some()) {
+            let _ = write!(mark, " _label=\"{}\"", esc(l));
         }
         if n.children.is_empty() {
             let _ = write!(out, "<outline text=\"{}\"{mark}/>", esc(&n.text));
@@ -723,6 +747,9 @@ pub fn from_opml(xml: &str) -> Result<MindMap, String> {
             if let Some(n) = map.as_mut().and_then(|m| m.nodes.get_mut(&id)) {
                 n.note = attribute(tag, "_note").and_then(|t| notes::note(&t));
                 n.web = attribute(tag, "url").filter(|u| !u.trim().is_empty());
+                n.label = attribute(tag, "_label")
+                    .filter(|_| n.parent.is_some())
+                    .and_then(|l| branch_label::from_file(&l));
             }
             if !self_close {
                 stack.push(id);

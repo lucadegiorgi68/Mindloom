@@ -30,6 +30,7 @@ async function call(cmd, args = {}) {
 let queue = Promise.resolve();
 function act(cmd, args = {}) {
   if (cmd !== 'set_note') keepNote(); // what is being written comes first
+  if (cmd !== 'set_label') keepLabel();
   const run = async () => {
     try {
       const st = await call(cmd, typeof args === 'function' ? await args() : args);
@@ -78,6 +79,7 @@ function applyView() {
   world.setAttribute('transform', `translate(${view.x} ${view.y}) scale(${view.k})`);
   placeTile();
   placeWidthHandles();
+  placeLabelBox();
 }
 
 // The ground comes from Rust: without a chosen colour it is that of the page.
@@ -139,6 +141,7 @@ function render() {
         'stroke-linejoin': 'round' }, bg);
     }
   }
+  drawLabels(bg);
   drawFreeImages();
   drawLinks();
   for (const n of S.scene.nodes) drawNode(n);
@@ -151,9 +154,94 @@ function render() {
   updateLinkBar();
   updateImageBar();
   updateNotePanel();
+  placeLabelBox();
   drawFound();
   if (search.open && search.seen !== S) refreshSearch({ keep: true });
 }
+
+// ---------- Labels of the branches ----------
+// Rust gives the line each label is written on. Around every branch there is an
+// area for the double click that writes its label.
+function drawLabels(parent) {
+  for (const b of S.scene.branches) {
+    el('path', { class: 'branchhit', d: lineOf(b.centerline), 'data-branch': b.to }, parent);
+    const l = b.label;
+    if (!l) continue;
+    el('path', { class: 'branchhit words', d: pathOf(l.area), 'data-branch': b.to }, parent);
+    if (labelling?.id === b.to) continue; // its box shows the text
+    el('path', { id: 'label-' + b.to, d: l.path, fill: 'none' }, parent);
+    const t = el('text', { 'text-anchor': 'middle', 'font-family': l.font_stack, 'font-size': l.size }, parent);
+    el('textPath', { href: '#label-' + b.to, startOffset: '50%' }, t).textContent = l.text;
+  }
+}
+const labelBox = $('labelbox');
+let labelling = null; // { id, before }: the node whose branch is being labelled
+const labelTyped = () => labelling !== null && labelBox.value !== labelling.before;
+const branchTo = (id) => S.scene.branches.find((b) => b.to === id);
+// Where the box goes, on the map: where the label is, or the middle of the branch.
+function labelSpot(b) {
+  const a = b.label?.area;
+  if (!a) return b.middle;
+  const p = a[Math.floor(a.length / 4)], q = a[a.length - 1 - Math.floor(a.length / 4)];
+  return { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
+}
+function openLabel(id) {
+  if (editing) commitEdit();
+  keepLabel(); keepNote();
+  if (isCentral(id)) { toast('No branch reaches a central idea', true); return; }
+  const b = branchTo(id);
+  if (!b) return;
+  sel = id; selLink = null; selFree = null;
+  setPopup('formatbar', null);
+  iconOpen = webOpen = null;
+  labelling = { id, before: meta(id).label || '' };
+  labelBox.value = labelling.before;
+  labelBox.hidden = false;
+  // The map moves just enough to show the box.
+  const p = labelSpot(b), x = view.x + p.x * view.k, y = view.y + p.y * view.k;
+  view.x += Math.max(140, Math.min(innerWidth - 140 - noteRoom(), x)) - x;
+  view.y += Math.max(90, Math.min(innerHeight - 120, y)) - y;
+  applyView();
+  render();
+  labelBox.focus(); labelBox.select();
+}
+function placeLabelBox() {
+  if (!labelling) return;
+  const b = branchTo(labelling.id);
+  if (!b) { closeLabel(); return; } // folded or deleted meanwhile
+  const p = labelSpot(b), size = (b.label?.size || Math.max(8, nodeById(b.to).font_size * 0.7)) * view.k;
+  labelBox.style.left = view.x + p.x * view.k + 'px';
+  labelBox.style.top = view.y + p.y * view.k + 'px';
+  labelBox.style.fontFamily = nodeById(b.to).font_stack;
+  labelBox.style.fontSize = Math.max(12, Math.min(40, size)) + 'px';
+  sizeLabelBox();
+}
+// As wide as what is written in it.
+function sizeLabelBox() {
+  labelBox.style.width = '0px';
+  labelBox.style.width = Math.min(innerWidth - 40, Math.max(120, labelBox.scrollWidth + 8)) + 'px';
+}
+function closeLabel() {
+  const was = labelling;
+  labelling = null; labelBox.hidden = true;
+  return was;
+}
+// Puts in the map what was written in the box, and closes it: one step.
+function keepLabel() {
+  if (!labelling) return;
+  const typed = labelTyped(), text = labelBox.value, { id } = closeLabel();
+  if (typed) act('set_label', { id, text }); else render();
+}
+labelBox.addEventListener('input', sizeLabelBox);
+labelBox.addEventListener('blur', keepLabel);
+labelBox.addEventListener('keydown', (e) => {
+  if (e.isComposing) { e.stopPropagation(); return; }
+  if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); keepLabel(); }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeLabel(); render(); }
+  else ownKeys(e);
+});
+labelBox.addEventListener('paste', (e) => e.stopPropagation());
+$('f-label').onclick = () => sel !== null && openLabel(sel);
 
 // The attribute that gives an element its shadow, if it has one.
 const shaded = (name) => (name ? { filter: `url(#${name})` } : {});
@@ -387,8 +475,17 @@ function stepResult(by) {
   const n = search.found.length;
   if (n) goToResult(search.cur < 0 ? 0 : (search.cur + by + n) % n);
 }
+// The area of a label, with some air before its first letter and after its last.
+function airy(area) {
+  const half = area.length / 2, out = area.slice();
+  for (const [i, j] of [[0, 1], [half - 1, half - 2], [half, half + 1], [area.length - 1, area.length - 2]]) {
+    const p = area[i], q = area[j], d = Math.hypot(p.x - q.x, p.y - q.y) || 1;
+    out[i] = { x: p.x + (p.x - q.x) / d * 4, y: p.y + (p.y - q.y) / d * 4 };
+  }
+  return out;
+}
 // Rings around the results in sight: around the node, or around its sign when
-// the words are only in the note or the address.
+// the words are only in the note or the address, or around the label of its branch.
 function drawFound() {
   world.querySelector('.found-rings')?.remove();
   if (!search.open || !search.found.length) return;
@@ -396,6 +493,11 @@ function drawFound() {
   search.found.forEach((f, i) => {
     const n = nodeById(f.id);
     if (!n) return;
+    const label = !f.text && f.label && branchTo(f.id)?.label;
+    if (label) {
+      el('path', { d: pathOf(airy(label.area)), class: 'found small' + (i === search.cur ? ' cur' : '') }, g);
+      return;
+    }
     const sign = f.text ? null : n.signs.find((s) => s.kind === (f.note.length ? 'Note' : 'Web'));
     const r = sign ? sign.rect : n.rect, pad = sign ? 4 : 8;
     el('rect', { x: r.cx - r.w / 2 - pad, y: r.cy - r.h / 2 - pad, width: r.w + pad * 2, height: r.h + pad * 2,
@@ -1331,6 +1433,9 @@ function updateFormatBar() {
   const m = meta(sel), n = nodeById(sel);
   for (const b of document.querySelectorAll('#shapes button')) b.classList.toggle('on', b.dataset.shape === m.shape);
   for (const b of document.querySelectorAll('#f-branch button')) b.classList.toggle('on', b.dataset.style === m.branch_style);
+  $('f-label').textContent = m.label || 'Add a label';
+  $('f-label').disabled = n.central;
+  $('f-label').classList.toggle('on', !!m.label);
   for (const b of document.querySelectorAll('#f-fill button')) {
     b.disabled = m.shape === 'None';
     b.classList.toggle('on', !b.disabled && b.dataset.fill === m.fill);
@@ -1507,6 +1612,7 @@ let lastDown = { id: -1, t: 0 };
 svg.addEventListener('pointerdown', (e) => {
   if (pendingPaste) closePaste(null);
   if (editing) { commitEdit(); }
+  keepLabel();
   const plus = e.target.closest('[data-plus]');
   if (plus) { e.stopPropagation(); addChild(Number(plus.getAttribute('data-plus'))); return; }
   const hit = e.target.closest('[data-id]');
@@ -1590,6 +1696,15 @@ svg.addEventListener('pointerdown', (e) => {
     sel = id; render();
     drag = { kind: 'node', id, sx: e.clientX, sy: e.clientY, moved: false, shift: e.shiftKey, sign };
   } else {
+    const branch = e.target.closest('[data-branch]')?.getAttribute('data-branch');
+    const now = performance.now(), key = 'branch' + branch;
+    if (branch && lastDown.id === key && now - lastDown.t < 400) {
+      lastDown = { id: -1, t: 0 };
+      drag = null;
+      setTimeout(() => openLabel(Number(branch)), 0); // deferred, as for the editor
+      return;
+    }
+    if (branch) lastDown = { id: key, t: now };
     sel = null; render();
     drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y };
     svg.classList.add('panning');
@@ -2223,7 +2338,7 @@ async function pickFile(filters, accept) {
 // Puts the text being typed in the map and waits for every command under way.
 async function settle() {
   if (editing) commitEdit();
-  keepNote();
+  keepLabel(); keepNote();
   let seen;
   do {
     seen = queue;
@@ -2367,7 +2482,7 @@ function fileKey(e) {
 
 // In a browser, leaving the page loses the map: let it ask.
 if (!tauri) addEventListener('beforeunload', (e) => {
-  const typed = noteTyped() || (editing && JSON.stringify(readEditor()) !== editing.before);
+  const typed = noteTyped() || labelTyped() || (editing && JSON.stringify(readEditor()) !== editing.before);
   if (S?.modified || typed) { e.preventDefault(); e.returnValue = true; }
 });
 
@@ -2404,6 +2519,7 @@ async function updateRecovery() {
       if (JSON.stringify(lines) !== editing.before) typed = { id: editing.id, lines };
     }
     if (noteTyped()) typed.note = { id: pad.id, text: $('np-text').value };
+    if (labelTyped()) typed.label = { id: labelling.id, text: labelBox.value };
     await call('update_recovery', typed);
     copyFailed = false;
   } catch (e) {
@@ -2462,7 +2578,7 @@ function showWindowTitle() {
 }
 
 async function doExport(format) {
-  keepNote(); await queue;
+  keepLabel(); keepNote(); await queue;
   const r = await call('export', { format });
   const info = {
     svg: ['svg', 'image/svg+xml', 'SVG image'],
@@ -2604,6 +2720,7 @@ function onKey(e) {
   else if (!mod && !e.altKey && e.key.toLowerCase() === 'n') { e.preventDefault(); openNote(); }
   else if (sel === null) return;
   else if (!mod && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if (webOpen === null) toggleWeb(); }
+  else if (!mod && !e.altKey && e.key.toLowerCase() === 'b') { e.preventDefault(); openLabel(sel); }
   else if (e.key === 'l' || e.key === 'L') { e.preventDefault(); startLink(); }
   else if (e.key === 'Tab') { e.preventDefault(); addChild(sel); }
   else if (e.key === 'Enter') { e.preventDefault(); addSibling(sel); }

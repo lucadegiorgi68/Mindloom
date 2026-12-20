@@ -1,5 +1,6 @@
 //! Mindloom core: document model, organic geometry, layout, history.
 //! No UI code lives here, so everything is unit testable.
+pub mod branch_label;
 pub mod branches;
 pub mod canvas;
 pub mod content;

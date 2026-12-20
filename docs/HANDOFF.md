@@ -1,6 +1,6 @@
 # Mindloom: documento di passaggio
 
-Sta in `docs/HANDOFF.md`, insieme a `README.md` (il piano) e `docs/behaviour_spec.md` (la specifica). Aggiornato il 19 dicembre 2026.
+Sta in `docs/HANDOFF.md`, insieme a `README.md` (il piano) e `docs/behaviour_spec.md` (la specifica). Aggiornato il 20 dicembre 2026.
 
 ## Cos'è
 
@@ -52,11 +52,12 @@ Fatto:
 * Temi della mappa (campo `theme`, assente se Classic): sei, in `crates/mindmap_core/src/theme.rs`, con i colori di rami e idee centrali, lo sfondo e la trama. Cambiando tema ogni colore della palette passa a quello nella stessa posizione, gli altri restano. I comandi sono `themes` e `set_theme`; la UI prende da Rust anche i colori da proporre per rami e collegamenti.
 * Spessore dei rami di tutta la mappa, con il cursore "Branches" nel pannello Map style (campo `thickness`, in percentuale, 100 se manca, da 50 a 200). Sopra 100 il layout lascia più spazio sotto i testi e tra i rami; sotto 100 non cambia. La logica sta in `crates/mindmap_core/src/thickness.rs`, i comandi `set_thickness` e `preview_thickness` (anteprima durante il trascinamento, senza undo) in `crates/mindmap_api/src/width.rs`.
 * Ombre di tutta la mappa, "Shadows" nel pannello Map style (campo `shadows`, nessuna se manca): tenui o forti, sotto cornici, immagini e sfondi dei testi. La logica sta in `crates/mindmap_core/src/shadow.rs`, che prepara i filtri SVG usati uguali da UI ed export; ogni elemento della scena indica il suo filtro. Il comando è `set_shadows`.
+* Etichette sui rami (campo `label` del nodo a cui il ramo arriva): una riga che segue la curva, scritta con il tasto B, dal pannello Branch o con un doppio clic sul ramo. Tutto sta in `crates/mindmap_core/src/branch_label.rs`: le stesse misure servono al disegno e al layout. `arrange` di `layout.rs` dà i posti dei nodi e, in `runs`, quanto ogni ramo si allunga per la sua etichetta; `layout` ne dà solo i posti. Il tratto aggiunto è in piano dopo la curva di sempre, quindi i rami non si incrociano. UI ed export usano lo stesso tracciato SVG. Il comando è `set_label`.
 
 Prossimo, in quest'ordine:
 
-* Etichette sui rami.
-* Poi spunte attività e auto focus.
+* Spunte attività.
+* Poi auto focus.
 
 Più avanti: export PNG e PDF, template, cartelle.
 
@@ -71,6 +72,6 @@ Non previsto per ora: task board, whiteboard, idee con AI, collaborazione.
 ## Come riprendere
 
 1. Apri la cartella del progetto con Claude. `CLAUDE.md` viene letto da solo e importa piano, specifica e questo file.
-2. Esegui `cargo test` e controlla che i 266 test passino, oppure guarda la CI su GitHub.
+2. Esegui `cargo test` e controlla che i 280 test passino, oppure guarda la CI su GitHub.
 3. Avvia il dev server e apri la UI nel browser.
 4. Parti dal primo punto di "Prossimo".
