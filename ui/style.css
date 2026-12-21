@@ -55,6 +55,7 @@ select option { color: #222; }
 button:hover:not(:disabled), select:hover { background: rgba(26, 140, 255, 0.12); }
 button:disabled { opacity: 0.35; cursor: default; }
 button.on { background: rgba(26, 140, 255, 0.2); color: var(--accent); }
+#b-auto-fit[aria-pressed="true"] { background: rgba(26, 140, 255, 0.2); color: var(--accent); }
 #title { margin-left: auto; color: var(--on-canvas, var(--muted)); font-size: 13px; padding-right: 6px; }
 #canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
 #canvas.panning { cursor: grabbing; }

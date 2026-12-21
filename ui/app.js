@@ -9,6 +9,7 @@ const tauri = window.__TAURI__;
 let S = null;            // latest state from Rust
 let sel = null;          // selected node id
 let view = { x: 0, y: 0, k: 1 };
+let autoFit = true;
 let editing = null;      // { id, fresh }
 let busy = false;
 let selLink = null;      // selected link id
@@ -37,7 +38,13 @@ function act(cmd, args = {}) {
       if (st.scene) {
         if (NEW_MAP.includes(cmd)) { formulaBodies.clear(); triedFormulas.clear(); }
         await fetchFormulas(st);
+        const previous = S?.scene.bounds;
         S = st; render();
+        // Navigation and previews must not undo a manually chosen view.
+        if (previous && canAutoFitAfterCommand(autoFit, editing, cmd) &&
+            boundsExpanded(previous, st.scene.bounds)) {
+          autoFitView();
+        }
         renderMissing();
       }
       return st;
@@ -1567,6 +1574,18 @@ if (/Mac/.test(navigator.platform)) {
 
 // ---------- View helpers ----------
 const toWorld = (sx, sy) => ({ x: (sx - view.x) / view.k, y: (sy - view.y) / view.k });
+function boundsExpanded(a, b) {
+  const epsilon = 0.01;
+  return b.cx - b.w / 2 < a.cx - a.w / 2 - epsilon ||
+    b.cx + b.w / 2 > a.cx + a.w / 2 + epsilon ||
+    b.cy - b.h / 2 < a.cy - a.h / 2 - epsilon ||
+    b.cy + b.h / 2 > a.cy + a.h / 2 + epsilon;
+}
+function autoFitView() {
+  if (!S) return;
+  const next = fittedView(S.scene.bounds, view, innerWidth, innerHeight);
+  if (next) { view = next; applyView(); }
+}
 function fit() {
   if (!S) return;
   const b = S.scene.bounds, W = innerWidth, H = innerHeight;
@@ -2604,6 +2623,11 @@ $('b-fold').onclick = () => sel !== null && act('toggle_collapse', { id: sel });
 $('b-link').onclick = startLink;
 $('b-clean').onclick = () => act('clean_up');
 $('b-fit').onclick = fit;
+$('b-auto-fit').onclick = () => {
+  autoFit = !autoFit;
+  $('b-auto-fit').setAttribute('aria-pressed', String(autoFit));
+  if (autoFit) autoFitView();
+};
 for (const b of document.querySelectorAll('[data-layout]')) {
   b.onclick = () => S.layout !== b.dataset.layout && act('set_layout', { layout: b.dataset.layout });
 }

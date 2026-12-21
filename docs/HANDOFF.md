@@ -54,6 +54,10 @@ Fatto:
 * Ombre di tutta la mappa, "Shadows" nel pannello Map style (campo `shadows`, nessuna se manca): tenui o forti, sotto cornici, immagini e sfondi dei testi. La logica sta in `crates/mindmap_core/src/shadow.rs`, che prepara i filtri SVG usati uguali da UI ed export; ogni elemento della scena indica il suo filtro. Il comando è `set_shadows`.
 * Etichette sui rami (campo `label` del nodo a cui il ramo arriva): una riga che segue la curva, scritta con il tasto B, dal pannello Branch o con un doppio clic sul ramo. Tutto sta in `crates/mindmap_core/src/branch_label.rs`: le stesse misure servono al disegno e al layout. `arrange` di `layout.rs` dà i posti dei nodi e, in `runs`, quanto ogni ramo si allunga per la sua etichetta; `layout` ne dà solo i posti. Il tratto aggiunto è in piano dopo la curva di sempre, quindi i rami non si incrociano. UI ed export usano lo stesso tracciato SVG. Il comando è `set_label`.
 
+* Prova Auto fit: interruttore nella barra, valido per la sessione. Dopo un
+  ampliamento dei limiti della scena, `ui/auto-fit.js` calcola la vista senza
+  ingrandire lo zoom. Test con `node --test ui/auto-fit.test.cjs`.
+
 Prossimo, in quest'ordine:
 
 * Spunte attività.

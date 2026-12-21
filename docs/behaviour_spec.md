@@ -35,6 +35,17 @@ Nothing is ever copied from Ayoa.
 * Branches can carry a small task check mark (later) and a label that follows the
   curve (see below).
 
+## Automatic fit (experimental)
+
+* Auto fit is on by default and can be switched off beside Fit. The choice lasts
+  for the current app session.
+* After an edit changes the map bounds, if the map extends beyond the visible
+  canvas, the view zooms out and moves just enough to fit it with a margin.
+  Removing content never automatically zooms in.
+* Typing and dragging keep their current view until the gesture is complete.
+  Manual zoom and pan remain available. Fit still fits the whole map on request.
+* The view does not change the document, undo history, saved file or exports.
+
 ## Text background colour (implemented)
 * The text of a node can have a coloured background, chosen in the Text panel
   from a set of soft colours or freely, with a "none" option (the default).
